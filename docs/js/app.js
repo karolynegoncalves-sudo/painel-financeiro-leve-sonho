@@ -1574,10 +1574,17 @@ function margemPorCanal_(rows) {
       taxa = receita * pct + pedidos * fixaUnit;
       medido = chaves.every(k => cfg[k].confirmado === true || String(cfg[k].confirmado).toUpperCase() === 'TRUE');
     }
+    /* TAXA POR FAIXA NAO CABE NESTA CONTA (combinado com o DRE, 02/12/2026).
+       A Shopee cobra faixa pelo PRECO UNITARIO e fixo POR PECA; aqui so ha o
+       total e a contagem de pedidos, sem quantidade nem preco de item. Quando
+       o cadastro ganhar faixas, este numero vira estimativa grosseira e a
+       tela diz isso, ate a rota taxaPorCanal do DRE (taxa real lancada +
+       estimativa so do nao liquidado) substituir a conta. Se ativa sozinho. */
+    const faixado = chaves.some(k => Array.isArray(cfg[k].faixas) && cfg[k].faixas.length > 1);
 
     const mc = receita - taxa;
     return {
-      canal, receita, pedidos, taxa, pct, fixaUnit, medido,
+      canal, receita, pedidos, taxa, pct, fixaUnit, medido, faixado,
       semTaxa: !chaves.length,
       mc, mcPct: receita ? mc / receita : 0,
       ticket: pedidos ? receita / pedidos : 0
@@ -2449,6 +2456,7 @@ function renderKpis(el, rows) {
       const selo = c.semTaxa
         ? ' <span class="pill md">sem taxa cadastrada</span>'
         : (c.medido ? '' : ' <span class="pill md">estimado</span>')
+          + (c.faixado ? ' <span class="pill md" title="A taxa deste canal muda por faixa de preço da peça e tem um valor fixo por peça. Esta tabela só conhece o total de cada pedido, então a taxa aqui é aproximada e tende a ficar baixa em pedido com várias peças. O número exato vem dos lançamentos de taxa do marketplace.">estimativa: não considera o fixo por peça</span>' : '')
           + (fixoPendente ? ' <span class="pill md" title="A taxa real tem uma parte fixa por pedido (SHEIN 18% + R$ 4,00/pedido; TikTok 19,74% + R$ 6,00/item). Já medida em 29/10; falta você autorizar a gravação no cadastro, que ainda usa só %, então a margem erra mais quanto mais longe o ticket estiver da média.">taxa fixa medida, aguardando cadastro</span>' : '');
       const detTaxa = c.semTaxa ? '—'
         : fmtPctSimples_(c.pct) + (c.fixaUnit ? ' + ' + fmtBRL(c.fixaUnit, 2) + '/pedido' : '');
