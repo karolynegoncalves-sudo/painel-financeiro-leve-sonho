@@ -5485,9 +5485,12 @@ function avisosFicha_(r, preco, p15) {
  *
  *     preco x (1 - carga do canal - custo fixo %) = custo + taxa fixa
  *
- * Na Shopee a carga e ~50,8% e o custo fixo ~38,8%: sobram 10,4% do preco para
- * pagar a peca. Logo o piso e cerca de DEZ VEZES o custo de fabricacao. Nao e
- * exagero de calculo, e o que 89,6% de carga faz com qualquer numero.
+ * Quanto sobra do preco depende da faixa e sai da Config, nunca deste
+ * comentario: ate 08/12/2026 estava escrito aqui "carga ~50,8%, custo fixo
+ * ~38,8%, piso de DEZ VEZES o custo", numeros de uma medicao antiga que
+ * ninguem reviu. Com as 3 faixas medidas em 08/12 a carga da Shopee e cerca
+ * de 30% na faixa 1 e 24% nas faixas 2 e 3, e o piso da entre 2 e 2,5 vezes
+ * o custo. Por isso o rodape agora e `explicacaoPisos_`, que LE a Config.
  *
  * Quando o denominador fica <= 0, nao existe preco que feche - e a tabela diz
  * isso com palavra, nao com um numero gigante que pareceria meta de preco.
@@ -5509,6 +5512,13 @@ function tabelaPisos_(modelos, canais, dfx) {
      dividia com a tarifa da faixa 1 e nao testava se o preco que saiu cabe
      nela: toda peca de custo acima de ~R$ 28,18 aparecia com piso baixo. */
 
+  /* `linhas` voltou a ser declarada em 08/12/2026. O commit 917dd9a, do mesmo
+     dia, apagou o `let linhas = ''` junto com a copia do piso que ele removia.
+     Sem a declaracao, o `linhas +=` do laco e o ${linhas} do template LEEM uma
+     variavel que nao existe, e ReferenceError derruba o painel inteiro - a
+     tabela de pisos sumiu da tela e nao avisou. Declaracao apagada por engano
+     nao da erro de sintaxe: da erro so quando roda. */
+  let linhas = '';
   let impossiveis = 0, semMedicao = 0, total = 0;
   modelos.forEach((m) => {
     const tam = tamDe(m);
@@ -5556,16 +5566,91 @@ function tabelaPisos_(modelos, canais, dfx) {
       preço que a medição não cobre — na Shopee a última faixa vai até R$ 149,99. Preço
       acima disso não herda a taxa da faixa de baixo: número plausível e inventado é
       pior que travessão. Para ter piso aqui, o DRE precisa medir a faixa que falta.</div>` : ''}
-    <div class="alerta info"><b>Por que os números são tão altos.</b> A conta é
-      <code>preço × (1 − carga do canal − custo fixo %) = custo da peça</code>. Na
-      Shopee a carga é ~50,8% e o custo fixo ${fmtPctPlano_(dfx)}: sobram cerca de
-      10% do preço para pagar a peça, então o piso fica perto de <b>dez vezes</b> o
-      custo de fabricação. Não é exagero de cálculo — é o que uma carga de ~90% faz
-      com qualquer número. Os dois caminhos que mudam isso são <b>canal</b> (o site
-      cobra 9,8% contra 29,5% da Shopee) e <b>custo fixo</b>, que hoje é
-      R$ 21.116,59 por mês.</div>
+    ${explicacaoPisos_(canais, dfx)}
   </div>`;
 }
+
+/* O RODAPE DA FICHA DE PRECO LE A CONFIG, NAO UM TEXTO MEU.
+ *
+ * Ate 08/12/2026 havia aqui prosa fixa: "na Shopee a carga e ~50,8%" e
+ * "custo fixo R$ 21.116,59 por mes". Os dois numeros vieram de uma medicao
+ * de setembro e ninguem os reviu quando a medicao mudou - a carga real da
+ * Shopee, medida em 08/12, e cerca de 30% na faixa 1 e 24% nas faixas 2 e 3,
+ * ou seja o texto estava ~21 a ~27 pontos acima, e dizia que o piso era de
+ * DEZ VEZES o custo quando sao 2 a 2,5 vezes. Numero fixo escrito a mao sobre
+ * grandeza que muda nao fica desatualizado: fica errado, e com a autoridade
+ * de quem esta na tela.
+ *
+ * Entao agora cada numero sai de `canais` (a _Precificacao_Config) e a data
+ * sai do NOME da tarifa, onde a medicao ja a escreve. O texto envelhece junto
+ * com a medicao, que e a unica forma de ele nao mentir sozinho de novo. */
+function cargasDeCanal_(c) {
+  const somaEx = (ex) => ex.reduce((t, e) => t + e[1], 0);
+  const f = c.faixas;
+  if (!f || f.length <= 1) {
+    return [{ rotulo: '', pct: c.imp + c.com + somaEx(c.ex), fixa: c.fixa }];
+  }
+  return faixasOrdenadas_(f).map((fx) => {
+    const ex = [];
+    if (fx.extra1Nome && fx.extra1Pct) ex.push([fx.extra1Nome, Number(fx.extra1Pct) || 0]);
+    if (fx.extra2Nome && fx.extra2Pct) ex.push([fx.extra2Nome, Number(fx.extra2Pct) || 0]);
+    const max = Number(fx.precoMax) || 0;
+    const min = Number(fx.precoMin) || 0;
+    return {
+      rotulo: max ? 'ate R$ ' + fmtNum_(max) : 'acima de R$ ' + fmtNum_(min),
+      pct: (Number(fx.impostosPct) || 0) + (Number(fx.comissaoPct) || 0) + somaEx(ex),
+      fixa: Number(fx.taxaFixaReais) || 0
+    };
+  });
+}
+
+/* A data da medicao mora no NOME da tarifa ("20% + 4,50/peca ... medidos
+   08/12/2026"), que e onde quem mede a escreve. Ler dali em vez de manter uma
+   data a parte evita o par classico: numero novo com data velha. */
+function dataDaMedicao_(c) {
+  const alvos = (c.faixas && c.faixas.length) ? c.faixas : [c];
+  const nomes = [];
+  alvos.forEach((x) => {
+    if (x.extra1Nome) nomes.push(String(x.extra1Nome));
+    if (x.extra2Nome) nomes.push(String(x.extra2Nome));
+  });
+  const m = nomes.join(' ').match(/(\d{2}\/\d{2}\/\d{4})/);
+  return m ? m[1] : '';
+}
+
+function explicacaoPisos_(canais, dfx) {
+  const shopee = (canais || []).find((c) => /shopee/i.test(c.canal));
+  const site = (canais || []).find((c) => /nuvem|site/i.test(c.canal));
+  if (!shopee) return '';
+
+  const fs = cargasDeCanal_(shopee);
+  const dt = dataDaMedicao_(shopee);
+  const lista = fs.map((f) => '<b>' + fmtPctPlano_(f.pct) + '</b>'
+    + (f.rotulo ? ' ' + f.rotulo : '')
+    + (f.fixa ? ' (mais R$ ' + fmtNum_(f.fixa) + ' fixos)' : '')).join(' · ');
+
+  /* O multiplicador e CALCULADO, nunca afirmado: e 1 / (o que sobra). Faixa
+     que nao fecha aparece com palavra, igual ao resto da tela. */
+  const sobra1 = 1 - fs[0].pct - dfx;
+  const mult = sobra1 > 0
+    ? '<b>' + fmtNum_(1 / sobra1) + ' vezes</b> o custo de fabricação'
+    : '<b>nenhum preço fecha</b> nessa faixa';
+
+  const fraseSite = site
+    ? ' O <b>canal</b> muda isso: o site cobra ' + fmtPctPlano_(cargasDeCanal_(site)[0].pct)
+      + ' contra os ' + fmtPctPlano_(fs[0].pct) + ' da primeira faixa da Shopee.'
+    : '';
+
+  return `<div class="alerta info"><b>De onde vem o tamanho desses números.</b> A conta é
+      <code>preço × (1 − carga do canal − custo fixo %) = custo da peça</code>.
+      Na Shopee a carga cobra por faixa de preço: ${lista}${dt ? ', medida em ' + dt : ''}.
+      Com o custo fixo rateado de <b>${fmtPctPlano_(dfx)}</b> do faturamento, sobram
+      <b>${fmtPctPlano_(sobra1 > 0 ? sobra1 : 0)}</b> do preço na primeira faixa para pagar
+      a peça — por isso o piso fica em torno de ${mult}.${fraseSite}
+      <small>Os números desta caixa são lidos da configuração de tarifas, não escritos
+      à mão: quando o DRE remedir, eles mudam sozinhos.</small></div>`;
+}
+
 
 /* SIMULACAO COM ANTECIPACAO (pedido da Karol, 19/10/2026). Antecipacao e
    custo FINANCEIRO (regra 2 do CLAUDE.md): nao muda a taxa do canal nem a MC
