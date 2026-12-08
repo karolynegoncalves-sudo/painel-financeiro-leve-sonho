@@ -1876,6 +1876,50 @@ const HOJE_F = { tipo: '' };
 let SALDOS = null;
 let SALDOS_ERRO = null;
 
+/* ÍCONE DE CADA CONTA (08/12/2026, pedido dela: "poem o icone de cada banco").
+ *
+ * Monograma colorido, desenhado aqui — NÃO o logotipo do banco. Dois motivos
+ * práticos, antes do jurídico: logo de verdade é imagem externa, e esta tela
+ * roda em tablet dentro do ateliê com wi-fi que cai (é por isso que existe o
+ * service worker); e o painel não tem pasta de imagem. Letra em cor da marca
+ * é reconhecível à distância de um olhar, que é o que a lista precisa.
+ *
+ * A COR É O QUE IDENTIFICA, não a letra: Sicoob e Shopee começam com letras
+ * diferentes, mas Pagar.me e Pix começariam com P. Quem for somar conta nova
+ * aqui, escolha a cor antes da letra.
+ *
+ * Conta que não está no mapa não fica sem ícone: cai no cinza com a inicial.
+ * Ícone faltando numa linha e presente nas outras lê-se como "esta é
+ * diferente", e não é — é só uma conta que ninguém cadastrou aqui ainda. */
+const ICONES_CONTA_ = [
+  [/nubank|nu\s*pagamentos/i, '#820AD1', 'N'],
+  [/sicoob/i, '#00AE9D', 'S'],
+  [/ita[uú]/i, '#EC7000', 'I'],
+  [/bradesco/i, '#CC092F', 'B'],
+  [/banco\s*do\s*brasil|^bb$/i, '#F9DD16', 'BB'],
+  [/caixa\s*econ/i, '#0070AF', 'C'],
+  [/inter/i, '#FF7A00', 'I'],
+  [/mercado\s*pago/i, '#00B1EA', 'MP'],
+  [/pagar\.?\s*me/i, '#1FA06A', 'P'],
+  [/shopee/i, '#EE4D2D', 'S'],
+  [/shein/i, '#2B2B2B', 'SH'],
+  [/tiktok/i, '#111111', 'TT'],
+  [/nuvem|site/i, '#5A8F7B', 'NS'],
+  [/pix|dinheiro|esp[eé]cie/i, '#777777', '$']
+];
+
+function iconeDaConta_(nome) {
+  const n = String(nome || '').trim();
+  for (let i = 0; i < ICONES_CONTA_.length; i++) {
+    if (ICONES_CONTA_[i][0].test(n)) {
+      return '<span class="saldo-ico" style="background:' + ICONES_CONTA_[i][1] + '">'
+        + escapeHtml_(ICONES_CONTA_[i][2]) + '</span>';
+    }
+  }
+  return '<span class="saldo-ico saldo-ico-sem">'
+    + escapeHtml_((n.charAt(0) || '?').toUpperCase()) + '</span>';
+}
+
 function blocoSaldos_() {
   if (SALDOS === null) return '';   // backend sem o campo: nao promete nada
   const F = (v) => fmtBRL(v, 2);
@@ -1888,10 +1932,24 @@ function blocoSaldos_() {
     const dias = dt ? Math.round((hoje - dt) / 864e5) : null;
     const diaria = String(c.movimentaDiario || '').toUpperCase() === 'S';
     const velho = dt === null || (diaria && dias > 1);
-    const quando = dt === null ? 'sem data de conferência'
-      : 'conferido até ' + fmtDataBR(dt) + (dias > 0 ? ' · há ' + dias + ' dia' + (dias > 1 ? 's' : '') : ' · hoje');
-    return `<tr class="${velho ? 'saldo-velho' : ''}"><td>${escapeHtml_(c.conta)}
-        <small>${escapeHtml_(c.origem || '')}</small></td>
+    /* RESUMIDO NA TELA, INTEIRO NO TITLE (08/12/2026, pedido da Karol: "faz
+       aqui mais resumido, sem tanta coisa, só Nubank - saldo").
+       A conciliação (`c.origem`) é o rastro de COMO o número foi conferido -
+       três linhas de extrato, acerto e pedido por conta. Ela precisa disso
+       quando algo não bate, não quando quer saber quanto tem. Então sai da
+       tela e fica no `title` de cada linha: um toque do mouse devolve tudo,
+       e nada foi apagado.
+       A DATA FICA, de propósito e contra o "só saldo": saldo conferido há 29
+       dias exibido sem a idade vira número de hoje na cabeça de quem lê, e
+       foi exatamente assim que passou um furo de R$ 2.980 em outubro. O que
+       encurtou foi o texto - "há 29 dias" em vez da frase inteira. */
+    const quando = dt === null ? 'sem data'
+      : (dias > 0 ? 'há ' + dias + ' dia' + (dias > 1 ? 's' : '') : 'hoje');
+    const porExtenso = dt === null ? 'sem data de conferência'
+      : 'conferido até ' + fmtDataBR(dt);
+    const detalhe = [porExtenso, String(c.origem || '')].filter(Boolean).join(' — ');
+    return `<tr class="${velho ? 'saldo-velho' : ''}" title="${escapeHtml_(detalhe)}">
+      <td class="saldo-nome">${iconeDaConta_(c.conta)}${escapeHtml_(c.conta)}</td>
       <td class="num">${F(Number(c.saldo) || 0)}</td>
       <td class="saldo-quando">${velho ? '⚠ ' : ''}${quando}</td></tr>`;
   };
@@ -1905,7 +1963,7 @@ function blocoSaldos_() {
   };
   return `<div class="panel saldos">
     <h3>Saldo das contas</h3>
-    <div class="sub">Conferido pelo Caixa contra extrato do banco, export ou API — cada conta com a sua data. Amarelo: conta que mexe todo dia e está há mais de 1 dia sem conferir.</div>
+    <div class="sub">Passe o mouse numa linha para ver a conferência inteira. Amarelo: conta que mexe todo dia e está há mais de 1 dia sem conferir.</div>
     ${SALDOS_ERRO ? `<div class="alerta warn">${escapeHtml_(SALDOS_ERRO)}</div>` : ''}
     <div class="grid-2">
       ${grupo('banco', 'Bancos', 'dinheiro disponível')}

@@ -633,7 +633,21 @@ tr.gv-cat-lanc .gv-lanc{margin:0; font-size:12px;}
 .saldos .saldo-grupo h4{font-family:'IBM Plex Mono',monospace; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:10px 0 6px;}
 .saldos .saldo-grupo h4 small{text-transform:none; letter-spacing:0; margin-left:6px;}
 .saldos td small{display:block; font-size:10.5px; color:var(--muted);}
-.saldos .saldo-quando{font-size:11.5px; color:var(--muted); white-space:nowrap;}
+.saldos .saldo-quando{font-size:11.5px; color:var(--muted); white-space:nowrap; text-align:right;}
+
+/* LINHA CURTA COM ICONE (08/12/2026). A conciliacao saiu da tela e foi para o
+   `title` da linha; sobrou nome + saldo + idade, entao a linha pode ser baixa
+   e o nome fica na altura do numero. `cursor:help` e o unico aviso de que ha
+   texto escondido ali - sem ele ninguem descobre o title. */
+.saldos tbody tr{cursor:help;}
+.saldos .saldo-nome{font-weight:600; white-space:nowrap;}
+.saldos .saldo-ico{display:inline-flex; align-items:center; justify-content:center;
+  width:22px; height:22px; border-radius:6px; margin-right:8px; vertical-align:-6px;
+  color:#fff; font-family:'IBM Plex Mono',monospace; font-size:10px; font-weight:700;
+  letter-spacing:0; line-height:1;}
+/* O amarelo do BB e claro demais para texto branco. */
+.saldos .saldo-ico[style*="F9DD16"]{color:#2B2B2B;}
+.saldos .saldo-ico-sem{background:#B9B2A6;}
 .saldos tr.saldo-velho td{background:#FBE7B5;}
 .saldos tr.saldo-velho .saldo-quando{color:#7A4B00; font-weight:600;}
 
