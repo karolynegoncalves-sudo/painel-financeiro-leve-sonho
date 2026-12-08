@@ -5034,43 +5034,89 @@ function calcularFicha_(modelo, tamanho, tecido, escolhidos, canalObj, preco) {
   };
 }
 
+/* Menor preco que PERTENCE a cada faixa. A coluna `precoMin` existe na
+   _Precificacao_Config desde 08/12/2026 (0 / 80 / 100 na Shopee), mas o
+   comeco da faixa tambem se deduz do teto da faixa de baixo - e deduzir
+   sai mais barato que confiar: enquanto a coluna nao existia, TODA faixa
+   nascia com precoMin 0 e as tres voltas do piso usavam a tarifa da
+   faixa 1. Com as duas fontes, apagar a coluna de novo derruba o rotulo,
+   nao a conta. */
+function minDaFaixa_(ord, i) {
+  const declarado = Number(ord[i].precoMin) || 0;
+  if (i === 0) return declarado;
+  const tetoAbaixo = Number(ord[i - 1].precoMax) || 0;
+  const derivado = tetoAbaixo ? Math.round((tetoAbaixo + 0.01) * 100) / 100 : 0;
+  return Math.max(declarado, derivado);
+}
+
 /**
- * Piso de queima. Com taxa por faixa o problema é circular: a taxa
- * depende do preço e o preço é justamente o que se procura. Resolve
- * testando cada faixa e ficando com a que fecha dentro de si mesma —
- * se a conta da faixa "até R$ 79,99" der R$ 92, essa faixa não vale e
- * a resposta está na de cima.
+ * PISO QUE PERCORRE A ESCADA DE FAIXAS - o unico lugar onde se resolve
+ * "qual preco deixa a margem X", para os DOIS pisos da Ficha.
+ *
+ * Com taxa por faixa o problema e circular: a taxa depende do preco e o
+ * preco e justamente o que se procura. Resolve testando cada faixa e
+ * ficando com a que fecha dentro de si mesma - se a conta da faixa
+ * "ate R$ 79,99" der R$ 92, essa faixa nao vale e a resposta esta na de
+ * cima, onde a comissao e 14% e o fixo R$ 16,49, nao 20% e R$ 4,99.
+ *
+ * `margemAlvo` e o que sobra depois da taxa e do custo: 15% para queima,
+ * e o rateio de custo fixo (29,96%) para o piso que zera o LUCRO. Sao a
+ * mesma conta com alvo diferente, e por isso moram na mesma funcao - ate
+ * 08/12/2026 o piso cheio tinha copia propria, dentro de `tabelaPisos_`,
+ * que nao percorria faixa nenhuma: dividia uma vez com a tarifa da faixa
+ * 1 e devolvia o resultado mesmo quando ele caia na faixa 2 ou 3. Piso
+ * mais BAIXO que o real, em toda peca de custo acima de ~R$ 28,18.
+ *
+ * Devolve objeto, nao numero, porque "sem piso" tem duas causas que nao
+ * podem virar a mesma palavra na tela:
+ *   - `denominador`: taxa + custo fixo passam de 100% do preco. Nao
+ *     existe preco que feche, em faixa nenhuma. E decisao de canal.
+ *   - `acimaDaMedicao`: a conta fecharia, mas acima da ultima faixa
+ *     medida (R$ 149,99 na Shopee). Ai o certo e travessao: inventar o
+ *     numero herdando a tarifa da ultima faixa e o erro que o aviso de
+ *     20/11/2026 mandou parar de cometer.
  */
-function pisoQueima_(custo, taxaPct, taxaFixa, canalObj) {
+function pisoNaEscada_(custo, canalObj, margemAlvo, taxaPctBase, fixaBase) {
   const resolve = (pct, fixa) => {
-    const den = 1 - pct - MARGEM_QUEIMA;
+    const den = 1 - pct - margemAlvo;
     return den > 0 ? (custo + fixa) / den : null;
   };
 
   const f = canalObj && canalObj.faixas;
-  if (!f || f.length <= 1) return resolve(taxaPct, taxaFixa);
+  if (!f || f.length <= 1) {
+    const p = resolve(taxaPctBase, fixaBase);
+    return { preco: p, motivo: p === null ? 'denominador' : '', teto: 0, faixa: null };
+  }
 
   const ord = faixasOrdenadas_(f);
+  const teto = Number(ord[ord.length - 1].precoMax) || 0;
+  let algumaFecha = false;
   for (let i = 0; i < ord.length; i++) {
-    const min = Number(ord[i].precoMin) || 0;
+    const min = minDaFaixa_(ord, i);
     const t = taxaNoPreco_(canalObj, min);
     if (t.foraDeFaixa) continue;
     const pct = t.imp + t.com + t.ex.reduce((s, e) => s + e[1], 0);
     const p = resolve(pct, t.fixa);
-    if (p === null) continue;                       // nenhum preço desta faixa fecha
-    if (dentroDaFaixa_(ord[i], p)) return p;        // fecha dentro da faixa
-    /* Conta abaixo do começo da faixa = ZONA MORTA: a faixa de baixo não
-       fechou (pediu preço acima do teto dela) e nesta já sobra margem no
-       primeiro centavo. O piso é o começo desta faixa. Antes devolvia o
-       número da conta, que fica abaixo do mínimo e é preço que não existe
+    if (p === null) continue;                 // nenhum preco desta faixa fecha
+    algumaFecha = true;
+    if (dentroDaFaixa_(ord[i], p)) return { preco: p, motivo: '', teto: teto, faixa: ord[i] };
+    /* Conta abaixo do comeco da faixa = ZONA MORTA: a faixa de baixo nao
+       fechou (pediu preco acima do teto dela) e nesta ja sobra margem no
+       primeiro centavo. O piso e o comeco desta faixa. Antes devolvia o
+       numero da conta, que fica abaixo do minimo e e preco que nao existe
        com essa taxa. */
-    if (p < min) return min;
+    if (p < min) return { preco: min, motivo: '', teto: teto, faixa: ord[i] };
   }
-  /* Nenhuma faixa fecha: o piso está acima da última faixa medida. Sem
-     medição não há piso, e o travessão diz isso melhor que um número. */
-  return null;
+  /* Nenhuma faixa fecha dentro de si mesma. */
+  return { preco: null, motivo: algumaFecha ? 'acimaDaMedicao' : 'denominador', teto: teto, faixa: null };
 }
 
+/* Piso de queima: a margem minima para liquidar estoque, 15%. Assinatura
+   antiga mantida de proposito (numero ou null), porque tres telas ja a
+   chamam esperando isso. */
+function pisoQueima_(custo, taxaPct, taxaFixa, canalObj) {
+  return pisoNaEscada_(custo, canalObj, MARGEM_QUEIMA, taxaPct, taxaFixa).preco;
+}
 function fmtNum_(v) {
   return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -5457,28 +5503,29 @@ function tabelaPisos_(modelos, canais, dfx) {
     return t.indexOf('M') >= 0 ? 'M' : t[Math.floor(t.length / 2)];
   };
 
-  /* Preco que zera o LUCRO (ja com o rateio do custo fixo), nao a margem de
-     contribuicao. E a resposta para "vale ser feito?", diferente do piso de
-     queima, que responde "vale liquidar?". */
-  const pisoLucroZero = (custo, taxaPct, fixa) => {
-    const den = 1 - taxaPct - dfx;
-    return den > 0 ? (custo + fixa) / den : null;
-  };
+  /* O preco que zera o LUCRO (ja com o rateio do custo fixo) sai da MESMA
+     escada de faixas do piso de queima - `pisoNaEscada_`, com alvo `dfx` em
+     vez de 15%. Ate 08/12/2026 havia aqui uma copia de uma linha so, que
+     dividia com a tarifa da faixa 1 e nao testava se o preco que saiu cabe
+     nela: toda peca de custo acima de ~R$ 28,18 aparecia com piso baixo. */
 
-  let linhas = '';
-  let impossiveis = 0, total = 0;
+  let impossiveis = 0, semMedicao = 0, total = 0;
   modelos.forEach((m) => {
     const tam = tamDe(m);
     if (!tam) return;
     let celulas = '';
     canais.forEach((c) => {
       const r = calcularFicha_(m, tam, '', [], c, 0);
-      const pz = pisoLucroZero(r.custo, r.taxaPct, r.fixa);
+      const pz = pisoNaEscada_(r.custo, c, dfx, r.taxaPct, r.fixa);
       const pq = pisoQueima_(r.custo, r.taxaPct, r.fixa, c);
       total++;
-      if (pz === null) impossiveis++;
-      celulas += '<td class="num' + (pz === null ? ' val-out' : '') + '">'
-        + (pz === null ? 'não fecha' : 'R$ ' + fmtNum_(pz))
+      if (pz.preco === null && pz.motivo === 'acimaDaMedicao') semMedicao++;
+      else if (pz.preco === null) impossiveis++;
+      celulas += '<td class="num' + (pz.preco === null ? ' val-out' : '') + '">'
+        + (pz.preco !== null ? 'R$ ' + fmtNum_(pz.preco)
+            : pz.motivo === 'acimaDaMedicao'
+              ? 'sem medição acima de R$ ' + fmtNum_(pz.teto)
+              : 'não fecha')
         + '<small>custo ' + fmtNum_(r.custo) + ' · carga ' + fmtPctPlano_(r.taxaPct)
         + (pq ? ' · queima ' + fmtNum_(pq) : '') + '</small></td>';
     });
@@ -5504,6 +5551,11 @@ function tabelaPisos_(modelos, canais, dfx) {
       comissão na mesma proporção. Nesses casos a decisão não é de preço: é sair do
       canal, cortar custo fixo, ou tratar aquele produto como isca e ganhar em
       outro.</div>` : ''}
+    ${semMedicao ? `<div class="alerta warn"><b>${semMedicao} de ${total} combinações
+      pedem preço acima da última faixa de taxa medida.</b> A conta fecha, mas só a um
+      preço que a medição não cobre — na Shopee a última faixa vai até R$ 149,99. Preço
+      acima disso não herda a taxa da faixa de baixo: número plausível e inventado é
+      pior que travessão. Para ter piso aqui, o DRE precisa medir a faixa que falta.</div>` : ''}
     <div class="alerta info"><b>Por que os números são tão altos.</b> A conta é
       <code>preço × (1 − carga do canal − custo fixo %) = custo da peça</code>. Na
       Shopee a carga é ~50,8% e o custo fixo ${fmtPctPlano_(dfx)}: sobram cerca de
