@@ -387,6 +387,18 @@ tr.linha-aberta td{background:#FFFDF7;}
 .fp-tabela tbody tr.fp-atual td:first-child{font-weight:700}
 .fp-tabela td.fp-piso{font-weight:700; color:var(--sage-dark)}
 
+/* O RODAPE DE CADA CELULA PRECISA DESCER (08/12/2026).
+   As linhas da Ficha de Preco escrevem `<small>` dentro da celula para a
+   explicacao (a % da antecipacao, a data da medicao, a margem). Sem regra,
+   `small` e inline e o texto COLA no de cima: "Mercado Pago0,07% sobre o
+   liberado". Vira uma frase so, que nao se le e ainda alarga a coluna. */
+.fp-tabela td small{display:block; font-weight:400; font-size:10.5px;
+  color:var(--muted); margin-top:3px; line-height:1.35;
+  font-family:'IBM Plex Mono',monospace;}
+/* `td.num` e nowrap; o rodape dele pode quebrar, senao estica a coluna. */
+.fp-tabela td.num small{white-space:normal;}
+.fp-tabela td{vertical-align:top;}
+
 /* Acabamentos da Ficha de Preço: lista de marcar com quantidade ao lado.
    Combináveis — cada um marcado soma seu custo. */
 .fp-acabamentos { margin-bottom: 18px; }
