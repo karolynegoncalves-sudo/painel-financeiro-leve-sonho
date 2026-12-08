@@ -5597,7 +5597,7 @@ function cargasDeCanal_(c) {
     const max = Number(fx.precoMax) || 0;
     const min = Number(fx.precoMin) || 0;
     return {
-      rotulo: max ? 'ate R$ ' + fmtNum_(max) : 'acima de R$ ' + fmtNum_(min),
+      rotulo: max ? 'até R$ ' + fmtNum_(max) : 'acima de R$ ' + fmtNum_(min),
       pct: (Number(fx.impostosPct) || 0) + (Number(fx.comissaoPct) || 0) + somaEx(ex),
       fixa: Number(fx.taxaFixaReais) || 0
     };
