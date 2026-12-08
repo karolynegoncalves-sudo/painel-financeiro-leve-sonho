@@ -455,12 +455,40 @@ table.razonete thead th{border-bottom:1px solid var(--ink);}
 
 /* ---- Tabela de pisos por modelo x canal ----
    O numero grande responde "vale ser feito?"; o cinza embaixo mostra de onde
-   ele sai (custo e carga) para a resposta nao precisar de fe. */
-table.pisos td small, table.pisos td.num small{display:block; font-weight:400;
-  font-size:10.5px; color:var(--muted); margin-top:2px; white-space:nowrap;}
-table.pisos td{vertical-align:top;}
-table.pisos td.num{font-variant-numeric:tabular-nums; font-weight:600;}
+   ele sai (carga e queima) para a resposta nao precisar de fe.
+
+   LARGURA FIXA, DE PROPOSITO (08/12/2026). Antes era automatica e o
+   `white-space:nowrap` do rodape de cada celula impedia qualquer quebra: a
+   tabela crescia ate passar da tela e a ultima coluna (SHEIN) so aparecia
+   arrastando para o lado, enquanto o nome do modelo quebrava em tres linhas
+   de duas silabas. Com `table-layout:fixed` as colunas de canal dividem o que
+   sobra em partes iguais e nada decide a largura sozinho. */
+table.pisos{table-layout:fixed;}
+table.pisos th, table.pisos td{padding:9px 10px;}
+table.pisos th{letter-spacing:.02em; white-space:normal; line-height:1.3;}
+
+table.pisos th:first-child, table.pisos td:first-child{width:21%; min-width:120px;}
+table.pisos th.custo, table.pisos td.custo{width:9%;}
+
+table.pisos th[scope="row"]{font-family:inherit; font-size:13px; text-transform:none;
+  color:var(--ink); font-weight:600; text-align:left; border-bottom:1px solid #F0E9DD;}
+
+table.pisos td small, table.pisos td.num small, table.pisos th small{display:block;
+  font-weight:400; font-size:10.5px; color:var(--muted); margin-top:3px;
+  white-space:normal; line-height:1.35; font-family:'IBM Plex Mono',monospace;}
+table.pisos th[scope="row"] small{text-transform:none; letter-spacing:0;}
+
+table.pisos td, table.pisos th[scope="row"]{vertical-align:top;}
+table.pisos td.num{font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap;}
+table.pisos td.custo{font-weight:500; color:var(--muted);}
+table.pisos td.val-out{font-weight:500;}
 table.pisos td.val-out small{color:var(--brick);}
+table.pisos td.val-out span[title]{border-bottom:1px dotted var(--brick); cursor:help;}
+
+/* Em tela estreita a largura fixa nao salva: ai sim rola, mas so a tabela. */
+@media (max-width:860px){
+  table.pisos{table-layout:auto; min-width:720px;}
+}
 
 
 /* ---- Despesa fixa encerrada ----

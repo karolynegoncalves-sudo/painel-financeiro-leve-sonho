@@ -5520,26 +5520,54 @@ function tabelaPisos_(modelos, canais, dfx) {
      nao da erro de sintaxe: da erro so quando roda. */
   let linhas = '';
   let impossiveis = 0, semMedicao = 0, total = 0;
+
+  /* O CUSTO SAI DA CELULA E VIRA COLUNA quando e o mesmo em todos os canais.
+     Ate 08/12/2026 cada celula repetia "custo 13,85 · carga ... · queima ...",
+     cinco vezes o MESMO custo na mesma linha. Isso empurrava a tabela para
+     fora da tela (a Karol tinha de arrastar para o lado para ver a SHEIN) e
+     ainda escondia o que de fato muda entre canais, que e a carga. O custo so
+     difere por canal quando o tecido ou a costureira diferem; quando difere,
+     ele volta para dentro da celula, onde a comparacao precisa dele. */
   modelos.forEach((m) => {
     const tam = tamDe(m);
     if (!tam) return;
-    let celulas = '';
-    canais.forEach((c) => {
+
+    const col = canais.map((c) => {
       const r = calcularFicha_(m, tam, '', [], c, 0);
-      const pz = pisoNaEscada_(r.custo, c, dfx, r.taxaPct, r.fixa);
-      const pq = pisoQueima_(r.custo, r.taxaPct, r.fixa, c);
-      total++;
-      if (pz.preco === null && pz.motivo === 'acimaDaMedicao') semMedicao++;
-      else if (pz.preco === null) impossiveis++;
-      celulas += '<td class="num' + (pz.preco === null ? ' val-out' : '') + '">'
-        + (pz.preco !== null ? 'R$ ' + fmtNum_(pz.preco)
-            : pz.motivo === 'acimaDaMedicao'
-              ? 'sem medição acima de R$ ' + fmtNum_(pz.teto)
-              : 'não fecha')
-        + '<small>custo ' + fmtNum_(r.custo) + ' · carga ' + fmtPctPlano_(r.taxaPct)
-        + (pq ? ' · queima ' + fmtNum_(pq) : '') + '</small></td>';
+      return {
+        custo: r.custo,
+        piso: pisoNaEscada_(r.custo, c, dfx, r.taxaPct, r.fixa),
+        queima: pisoQueima_(r.custo, r.taxaPct, r.fixa, c),
+        carga: r.taxaPct
+      };
     });
-    linhas += '<tr><td>' + escapeHtml_(m) + '<small>' + escapeHtml_(tam) + '</small></td>'
+    const custoIgual = col.every((x) => Math.abs(x.custo - col[0].custo) < 0.005);
+
+    let celulas = '';
+    col.forEach((x) => {
+      total++;
+      if (x.piso.preco === null && x.piso.motivo === 'acimaDaMedicao') semMedicao++;
+      else if (x.piso.preco === null) impossiveis++;
+
+      const valor = x.piso.preco !== null
+        ? 'R$ ' + fmtNum_(x.piso.preco)
+        : (x.piso.motivo === 'acimaDaMedicao'
+            ? '<span title="A ultima faixa de taxa medida vai ate R$ ' + fmtNum_(x.piso.teto)
+              + '. Acima dela o piso sairia de uma taxa que ninguem mediu.">sem medição</span>'
+            : 'não fecha');
+
+      const detalhe = (custoIgual ? '' : 'custo ' + fmtNum_(x.custo) + ' · ')
+        + 'carga ' + fmtPctPlano_(x.carga)
+        + (x.queima ? ' · queima ' + fmtNum_(x.queima) : '');
+
+      celulas += '<td class="num' + (x.piso.preco === null ? ' val-out' : '') + '">'
+        + valor + '<small>' + detalhe + '</small></td>';
+    });
+
+    linhas += '<tr><th scope="row">' + escapeHtml_(m)
+      + '<small>tam ' + escapeHtml_(tam) + '</small></th>'
+      + (custoIgual ? '<td class="num custo">' + fmtNum_(col[0].custo) + '</td>'
+                    : '<td class="num custo">—</td>')
       + celulas + '</tr>';
   });
 
@@ -5552,7 +5580,7 @@ function tabelaPisos_(modelos, canais, dfx) {
       O tamanho de cada linha é o representativo do modelo (M quando existe); tamanho
       maior gasta mais tecido e piora o piso.</div>
     <div style="overflow-x:auto;"><table class="simple pisos">
-      <thead><tr><th>Modelo</th>${canais.map(c => '<th class="num">' + escapeHtml_(c.canal) + '</th>').join('')}</tr></thead>
+      <thead><tr><th>Modelo</th><th class="num custo">Custo</th>${canais.map(c => '<th class="num">' + escapeHtml_(String(c.canal).replace(/_/g, ' ')) + '</th>').join('')}</tr></thead>
       <tbody>${linhas}</tbody>
     </table></div>
     ${impossiveis ? `<div class="alerta warn"><b>${impossiveis} de ${total} combinações
