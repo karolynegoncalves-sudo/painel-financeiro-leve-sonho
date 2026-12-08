@@ -5965,11 +5965,31 @@ function recalcularSubrow_(subrow) {
   const p = lerProdutoDoSubrow_(subrow);
   const custo = PrecifCalc.custoProduto_(p.materiais, p.maoDeObra, p.outros);
   const custoVariavelPct = PrecifCalc.custoVariavelPct_(p.tarifas);
-  const bd = PrecifCalc.breakdown_(p.precoVenda, custo, custoVariavelPct, p.despesasFixasPct);
+
+  /* A TAXA FIXA EM REAIS NAO TEM CAMPO NESTA LINHA (consertado em 08/12/2026).
+     A linha so carrega os quatro percentuais, entao ate hoje esta tela
+     ignorava os R$ 4,99/peca da Shopee e sugeria preco ABAIXO do piso: para
+     o robe liso de custo 12,83 ela dizia 30,95 enquanto a Ficha de Preco
+     dizia 42,98 -- e vender a 30,95 perdia 4,99 por peca.
+     O fixo vem do cadastro do canal pela MESMA funcao que a Ficha usa
+     (taxaNoPreco_). E isso que faz as duas telas concordarem por construcao,
+     e nao por coincidencia: se a faixa mudar na planilha, as duas mudam juntas.
+     Canal acima da ultima faixa medida devolve foraDeFaixa, e ali a escada sai
+     em TRAVESSAO em vez de numero inventado. */
+  const canalObj = (canaisDaConfig_() || []).find(c => c.canal === p.canal) || null;
+  const txAqui = canalObj ? taxaNoPreco_(canalObj, p.precoVenda) : null;
+  const fixaUnit = (txAqui && !txAqui.foraDeFaixa) ? (Number(txAqui.fixa) || 0) : 0;
+  const resolveFixa = canalObj
+    ? (preco) => { const t = taxaNoPreco_(canalObj, preco); return t.foraDeFaixa ? null : t.fixa; }
+    : 0;
+
+  const bd = PrecifCalc.breakdown_(p.precoVenda, custo, custoVariavelPct, p.despesasFixasPct, fixaUnit);
 
   subrow.querySelector('.out-custo').textContent = fmtBRL(bd.custoProduto, 2);
   subrow.querySelector('.out-despesasFixas').textContent = fmtBRL(bd.despesasFixasReais, 2);
-  subrow.querySelector('.out-custoVariavel').textContent = fmtBRL(bd.custoVariavelReais, 2) + ' (' + fmtPctSimples_(bd.custoVariavelPct) + ')';
+  /* percentual EFETIVO: os reais agora incluem a taxa fixa, entao mostrar o
+     percentual puro ao lado deixaria reais e % se contradizendo na mesma linha. */
+  subrow.querySelector('.out-custoVariavel').textContent = fmtBRL(bd.custoVariavelReais, 2) + ' (' + fmtPctSimples_(bd.custoVariavelPctEfetivo) + ')';
   subrow.querySelector('.out-lucro').textContent = fmtBRL(bd.lucroReais, 2) + ' (' + fmtPct(bd.lucroPct) + ')';
   const tileLucro = subrow.querySelector('.out-lucro-tile');
   tileLucro.classList.toggle('lucro-pos', bd.lucroReais >= 0);
@@ -5977,8 +5997,12 @@ function recalcularSubrow_(subrow) {
   subrow.querySelector('.out-markup').textContent = bd.markup ? bd.markup.toFixed(2) + '×' : '—';
   subrow.querySelector('.out-margemContrib').textContent = fmtBRL(bd.margemContribReais, 2) + ' (' + fmtPct(bd.margemContribPct) + ')';
 
-  const ladder = PrecifCalc.ladderSugerido_(custo, p.despesasFixasPct, custoVariavelPct);
-  subrow.querySelector('.out-ladder').innerHTML = ladder.map(l => l.precoSugerido == null ? '' : `
+  const ladder = PrecifCalc.ladderSugerido_(custo, p.despesasFixasPct, custoVariavelPct, resolveFixa);
+  subrow.querySelector('.out-ladder').innerHTML = ladder.map(l => l.precoSugerido == null ? `
+    <span class="usar-preco sem-faixa" title="Acima da ultima faixa de preco medida deste canal. Sem medicao nao ha taxa, e um preco inventado seria pior que nenhum.">
+      <span class="l">Lucro ${Math.round(l.margemAlvoPct * 100)}%</span>
+      <span class="v">&mdash;</span>
+    </span>` : `
     <button type="button" class="usar-preco" data-preco="${l.precoSugerido.toFixed(2)}">
       <span class="l">Lucro ${Math.round(l.margemAlvoPct * 100)}%</span>
       <span class="v">${fmtBRL(l.precoSugerido, 2)}</span>
