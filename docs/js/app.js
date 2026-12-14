@@ -3998,6 +3998,101 @@ const MOTIVO_FORA = {};
  * A tabela da DRE. `porCompetencia` só muda a data usada para distribuir nas
  * colunas — a estrutura contábil é a mesma nos dois regimes.
  */
+
+/**
+ * SERVIÇOS / PRIVATE LABEL (SEM NOTA) — gaveta da DRE.
+ *
+ * FORA da Receita Bruta DE PROPÓSITO, e isso não é escolha de layout:
+ *  1. Receita Bruta é a BASE DO SIMPLES, e estes serviços saem SEM NOTA.
+ *     Somar ali criaria base de imposto que não existe.
+ *  2. A MC da casa é PÓS-IMPOSTO por definição. Esta receita não paga
+ *     imposto, então a MC dela não é comparável com a do produto próprio.
+ *
+ * CARREGAMENTO PREGUIÇOSO, a pedido do Jobs (14/12), que é o dono da
+ * velocidade e do cache do Painel: NÃO entra no carregamento inicial. Só
+ * busca quando a gaveta abre, e só na PRIMEIRA vez.
+ *
+ * Os rótulos são obrigatórios, não decoração: "a confirmar" onde a margem é
+ * estimada (Data Sports: duas passadas do parser deram contagens diferentes,
+ * 728 e 1.274, então a quantidade NÃO foi publicada) e "recorte por conta em
+ * revisão" onde a linha ainda vem da população PRESTAÇÃO. Decidimos em 14/12
+ * que o bloco é POR CONTA; enquanto essas linhas não forem refeitas, elas não
+ * entram em recorte de mês e o total do período não é comparável com a DRE.
+ */
+function montarServicosSemNota_(corpo) {
+  const det = document.createElement('details');
+  det.className = 'panel';
+  det.id = 'servicosSemNota';
+  det.innerHTML = '<summary><b>Serviços / private label (sem nota)</b>'
+    + ' <span class="sub">— fora da Receita Bruta; abre para carregar</span></summary>'
+    + '<div class="sub" id="servicosCorpo" style="margin-top:.6rem;">…</div>';
+  corpo.appendChild(det);
+
+  let jaBuscou = false;
+  det.addEventListener('toggle', async function () {
+    if (!det.open || jaBuscou) return;
+    jaBuscou = true;                 // trava antes do await: dois toggles rápidos não disparam dois fetch
+    const alvo = document.getElementById('servicosCorpo');
+    alvo.textContent = 'carregando…';
+    let d;
+    try {
+      d = await apiFetch_('servicos', idToken, 1);
+    } catch (e) {
+      jaBuscou = false;              // deixa tentar de novo: falha de rede não é resposta
+      alvo.innerHTML = '<b>não carregou.</b> ' + escapeHtml_(String(e));
+      return;
+    }
+    const s = d && d.servicos;
+    if (!s || !s.linhas) {
+      jaBuscou = false;
+      alvo.innerHTML = '<b>o backend respondeu sem o bloco.</b> Provável implantação antiga: '
+        + 'o <code>?view=servicos</code> existe no código, mas a versão publicada do Web App '
+        + 'pode ser anterior. Republicar resolve.';
+      return;
+    }
+    const linha = (l) => {
+      const rot = [];
+      if (l.qualidade === 'estimado') rot.push('<b>a confirmar</b>');
+      if (l.emRevisao) rot.push('recorte por conta em revisão');
+      return '<tr><td>' + escapeHtml_(l.cliente) + '</td>'
+        + '<td>' + escapeHtml_(l.produto) + '</td>'
+        + '<td>' + (l.mes ? escapeHtml_(l.mes) : '<span class="sub">sem recorte</span>') + '</td>'
+        + '<td style="text-align:right;">' + fmtBRL(l.receita, 2) + '</td>'
+        + '<td style="text-align:right;">' + (l.mc === null ? '—' : fmtBRL(l.mc, 2)) + '</td>'
+        + '<td style="text-align:right;">' + (l.mcPct === null ? '—' : fmtPctSimples_(l.mcPct, 1)) + '</td>'
+        + '<td class="sub">' + rot.join(' · ') + '</td></tr>';
+    };
+    const divs = (s.divergencias || []);
+    alvo.innerHTML =
+      '<p>Receita de serviço que sai <b>sem nota fiscal</b>, por isso fora da Receita Bruta '
+      + '(que é a base do Simples) e com a MC <b>não comparável</b> à do produto próprio, '
+      + 'que é pós-imposto. Medido em <b>' + escapeHtml_(s.medidoEm || '?') + '</b>.</p>'
+      + '<div style="overflow-x:auto;"><table class="simple"><thead><tr>'
+      + '<th>cliente</th><th>produto</th><th>mês</th><th style="text-align:right;">receita</th>'
+      + '<th style="text-align:right;">MC</th><th style="text-align:right;">%</th><th>rótulo</th>'
+      + '</tr></thead><tbody>' + s.linhas.map(linha).join('') + '</tbody></table></div>'
+      + '<p style="margin-top:.6rem;"><b>Medido:</b> receita ' + fmtBRL(s.total.receita, 2)
+      + ' · MC ' + fmtBRL(s.total.mc, 2) + ' = ' + fmtPctSimples_(s.total.mcPct, 1) + '.'
+      + (s.estimado && s.estimado.receita
+          ? ' <b>Estimado (a confirmar):</b> receita ' + fmtBRL(s.estimado.receita, 2)
+            + ' · MC ~' + fmtBRL(s.estimado.mc, 2) + '.'
+          : '')
+      + (s.semRecorte && s.semRecorte.receita
+          ? ' <b>Sem recorte de mês:</b> ' + fmtBRL(s.semRecorte.receita, 2)
+            + ' — vem da população <i>prestação</i> e por isso não entra em total de período.'
+          : '')
+      + '</p>'
+      + (divs.length
+          ? '<p class="dre-nota"><b>' + divs.length + ' divergência(s) contra o Fluxo de Caixa.</b> '
+            + 'A tabela deste bloco é <b>declarada</b> (o custo de facção mora numa categoria '
+            + 'compartilhada com produto próprio, então virar a categoria duplicaria a facção do '
+            + 'produto próprio todo mês). Tabela declarada derrapa calada, então cada linha com conta '
+            + 'é conferida a cada chamada e a diferença <b>aparece aqui</b> em vez de sumir:<br>'
+            + divs.map((x) => '· ' + escapeHtml_(x.msg)).join('<br>') + '</p>'
+          : '<p class="sub">Conferência contra o Fluxo de Caixa: nenhuma divergência.</p>');
+  });
+}
+
 function renderDreCaixa_(corpo, rows, porCompetencia) {
   if (!rows.length) { corpo.innerHTML = '<div class="state-msg">Sem lançamentos nesse período.</div>'; return; }
 
@@ -4202,6 +4297,7 @@ function renderDreCaixa_(corpo, rows, porCompetencia) {
     <div style="overflow-x:auto;"><table class="simple" id="tblDreFora"></table></div></div>` : '');
 
   document.getElementById('tblDre').innerHTML = html;
+  montarServicosSemNota_(corpo);
   if (htmlFora) document.getElementById('tblDreFora').innerHTML = htmlFora;
 
   /* CONTEXTO DA GAVETA. Guardado num objeto de modulo e nao passado por
