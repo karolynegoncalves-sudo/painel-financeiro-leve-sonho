@@ -682,3 +682,5 @@ tr.gv-cat-lanc .gv-lanc{margin:0; font-size:12px;}
 #tblPE th.num{text-align:right;}
 #tblPE td.num{font-size:16px; font-weight:600;}
 #tblCanal th.num{text-align:right;}
+/* 21/12: subtotal em <th class=num> ficava a esquerda nas tabelas DRE/DFC (table.simple th vencia) */
+table.simple.dre th.num{text-align:right;}
