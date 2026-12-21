@@ -2539,6 +2539,7 @@ function renderKpis(el, rows) {
       + `<th class="num val-in">${fmtBRL(totMc, 2)}</th>`
       + `<th class="num">${totalCanais ? fmtPctSimples_(totMc / totalCanais) : '—'}</th></tr>`;
     tblC.innerHTML = h;
+    linhaPrivateLabel_(tblC);   // 21/12: abaixo do total, fora da participacao (DRE 21/12)
     /* GAVETA DO CANAL (07/10/2026): a linha (ou a fatia do grafico) abre o
        canal mes a mes e os maiores pedidos. */
     KPI_CANAIS = ordenados;
@@ -4019,6 +4020,53 @@ const MOTIVO_FORA = {};
  * que o bloco é POR CONTA; enquanto essas linhas não forem refeitas, elas não
  * entram em recorte de mês e o total do período não é comparável com a DRE.
  */
+/**
+ * PRIVATE LABEL NA TABELA POR CANAL (21/12, pedido da Karol; regras do DRE 21/12).
+ * Linha À PARTE, abaixo do total e fora da participação: é receita reconhecida
+ * em evento (entrega), não em fluxo, e somada ao total faria a fatia de cada
+ * marketplace subir e descer por motivo que não é deles. Margem fica "—":
+ * o custo do private label mora numa categoria compartilhada com o produto
+ * próprio e ainda não foi separado; taxa 0 daria ~100%, que é desinformação.
+ * Só entra receita de linha COM mês (porMes); o que não tem mês vai em nota.
+ * Busca uma vez por sessão e não segura o desenho da tabela.
+ */
+let SERVICOS_CACHE_ = null;
+async function linhaPrivateLabel_(tbl) {
+  try {
+    if (!SERVICOS_CACHE_) {
+      const d = await apiFetch_('servicos', idToken, 1);
+      if (!d || !d.servicos || !d.servicos.porMes) return;   // backend antigo: não promete nada
+      SERVICOS_CACHE_ = d.servicos;
+    }
+    if (!tbl.isConnected) return;
+    const s = SERVICOS_CACHE_;
+    const ini = FILTER.start.getFullYear() * 12 + FILTER.start.getMonth();
+    const fim = FILTER.end.getFullYear() * 12 + FILTER.end.getMonth();
+    let receita = 0;
+    Object.keys(s.porMes).forEach(function (k) {
+      const m = /^(\d{4})-(\d{2})$/.exec(k); if (!m) return;
+      const n = (+m[1]) * 12 + (+m[2] - 1);
+      if (n >= ini && n <= fim) receita += s.porMes[k].receita || 0;
+    });
+    const semMes = (s.semData && s.semData.receita) || 0;
+    const tr = document.createElement('tr');
+    tr.className = 'linha-pl';
+    tr.title = 'Fora do total e da participação: private label entra na entrega, em evento, não em fluxo.';
+    tr.innerHTML = '<td>Private label / serviços <small>sem nota, fora do total</small></td>'
+      + '<td class="num">—</td><td class="num">—</td>'
+      + '<td class="num val-in">' + fmtBRL(receita, 2) + '</td>'
+      + '<td class="num">fora</td><td class="num">—</td>'
+      + '<td class="num">—<small>custo ainda não separado do produto próprio</small></td><td class="num">—</td>';
+    tbl.appendChild(tr);
+    if (semMes) {
+      const tn = document.createElement('tr');
+      tn.innerHTML = '<td colspan="8" class="sub">Mais ' + fmtBRL(semMes, 2)
+        + ' de private label sem mês definido (lotes ainda não fatiados): não entram em período nenhum. Detalhe na gaveta Serviços, na aba DRE.</td>';
+      tbl.appendChild(tn);
+    }
+  } catch (e) { /* falha aqui não pode derrubar a tabela dos canais */ }
+}
+
 function montarServicosSemNota_(corpo) {
   const det = document.createElement('details');
   det.className = 'panel';
