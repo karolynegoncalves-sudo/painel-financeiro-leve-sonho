@@ -2514,7 +2514,7 @@ function renderKpis(el, rows) {
       const selo = c.semTaxa
         ? ' <span class="pill md">sem taxa cadastrada</span>'
         : (c.medido ? '' : ' <span class="pill md">estimado</span>')
-          + (c.faixado ? ' <span class="pill md" title="A taxa deste canal muda por faixa de preço da peça e tem um valor fixo por peça. Esta tabela só conhece o total de cada pedido, então a taxa aqui é aproximada e tende a ficar baixa em pedido com várias peças. O número exato vem dos lançamentos de taxa do marketplace.">estimativa: não considera o fixo por peça</span>' : '')
+          + (c.faixado ? ' <span class="pill md" title="A taxa deste canal muda por faixa de preço da peça e tem um valor fixo por peça. Esta tabela só conhece o total de cada pedido, então a taxa aqui é aproximada e tende a ficar baixa em pedido com várias peças. O número exato vem dos lançamentos de taxa do marketplace.">taxa aproximada</span>' : '')
           + (fixoPendente ? ' <span class="pill md" title="A taxa real tem uma parte fixa por pedido (SHEIN 18% + R$ 4,00/pedido; TikTok 19,74% + R$ 6,00/item). Já medida em 29/10; falta você autorizar a gravação no cadastro, que ainda usa só %, então a margem erra mais quanto mais longe o ticket estiver da média.">taxa fixa medida, aguardando cadastro</span>' : '');
       const detTaxa = c.semTaxa ? '—'
         : fmtPctSimples_(c.pct) + (c.fixaUnit ? ' + ' + fmtBRL(c.fixaUnit, 2) + '/pedido' : '');
@@ -2530,7 +2530,7 @@ function renderKpis(el, rows) {
     const totPedidos = ordenados.reduce((s, c) => s + c.pedidos, 0);
     const totTaxa = ordenados.reduce((s, c) => s + c.taxa, 0);
     const totMc = ordenados.reduce((s, c) => s + c.mc, 0);
-    h += `<tr><th>Total</th>`
+    h += `<tr class="linha-total"><th>Total</th>`
       + `<th class="num">${totPedidos}</th>`
       + `<th class="num">${totPedidos ? fmtBRL(totalCanais / totPedidos, 2) : '—'}</th>`
       + `<th class="num val-in">${fmtBRL(totalCanais, 2)}</th>`

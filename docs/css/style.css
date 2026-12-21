@@ -664,3 +664,10 @@ tr.gv-cat-lanc .gv-lanc{margin:0; font-size:12px;}
 .meta-mes .meta-pe{font-size:12.5px; color:var(--ink);}
 /* Vendas x Resultado x Caixa (21/12): valores, titulos e total alinhados a direita na mesma coluna */
 #tblCruz th.num{text-align:right;}
+/* Vendas e margem por canal (21/12, Karol: muita letra miuda) */
+#tblCanais tr:first-child th{font-size:12px; letter-spacing:.02em;}
+#tblCanais td{font-size:15px;}
+#tblCanais td.num small{display:block; font-size:12px; font-weight:400; opacity:.85; margin-top:2px;}
+#tblCanais .pill{font-size:11.5px; text-transform:none; font-family:inherit; letter-spacing:0;}
+#tblCanais tr.linha-total th{font-family:inherit; font-size:15px; font-weight:700; text-transform:none; color:var(--ink); background:rgba(0,0,0,.035); padding-top:10px; padding-bottom:10px;}
+#tblCanais th.num{text-align:right;}
