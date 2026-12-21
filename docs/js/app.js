@@ -2430,16 +2430,16 @@ function renderKpis(el, rows) {
 
     <div class="panel">
       <h3>Ponto de equilíbrio</h3>
-      ${ref.pronto ? `<div class="alerta info" style="margin-bottom:.6rem;">
-        <b>Meta mensal: ${fmtBRL(ref.pe, 2)}</b> — custo fixo ${fmtBRL(ref.fixasMes, 2)} ÷ margem de contribuição média de
-        ${ref.meses.map(monthLabel).join(', ')} (<b>${fmtPctSimples_(ref.mcPct)}</b>: receita ${fmtBRL(ref.receita)},
-        deduções ${fmtBRL(ref.deducoes)}, CMV ${fmtBRL(ref.cmv)}, variáveis ${fmtBRL(ref.variaveis)}).
-        Usa só meses fechados há mais de 30 dias, para a taxa da Shopee já ter entrado; o mês de um período só
-        balança com a época em que a taxa é lançada. A tabela abaixo é a conta do período filtrado.
-        <small>Ponto de equilíbrio contábil — sem as parcelas do financiamento.</small>
-        ${RESSALVA_CMV_PE_ ? '<br><span style="color:#b26a00;">⚠ O CMV desses meses foi lançado à mão e está ~12% abaixo do real (peças sem ficha entram com custo zero). Com ele corrigido, a margem cai e a meta sobe uns R$ 4 mil.</span>' : ''}</div>` : ''}
-      <div class="sub">Quanto precisa entrar pra pagar o custo fixo. A margem aqui já desconta o custo do produto, diferente da tabela por canal abaixo. <b>Mesma base da aba DRE</b>: por competência, com receita e CMV vindos de <code>_Receita_Pedidos</code> e <code>_CMV_Consumo</code> — conta em aberto entra, porque competência é o fato e não o pagamento. Por isso a margem daqui é a mesma da DRE, e não a do Fluxo de Caixa.</div>
-      <div style="overflow-x:auto;"><table class="simple">
+      ${ref.pronto ? `<div class="alerta info pe-meta" style="margin-bottom:.6rem;">
+        <div class="pe-meta-valor">Meta mensal: <b>${fmtBRL(ref.pe, 2)}</b></div>
+        <div>custo fixo ${fmtBRL(ref.fixasMes, 2)} ÷ margem média de ${ref.meses.map(monthLabel).join(', ')} (<b>${fmtPctSimples_(ref.mcPct)}</b>)</div>
+        ${RESSALVA_CMV_PE_ ? '<div style="color:#b26a00;margin-top:.3rem;">⚠ CMV desses meses ~12% abaixo do real: a meta verdadeira é uns R$ 4 mil maior.</div>' : ''}</div>` : ''}
+      <details class="sub pe-como"><summary>Como é calculado</summary>
+        ${ref.pronto ? `<p>Margem média: receita ${fmtBRL(ref.receita)}, deduções ${fmtBRL(ref.deducoes)}, CMV ${fmtBRL(ref.cmv)}, variáveis ${fmtBRL(ref.variaveis)}.
+        Usa só meses fechados há mais de 30 dias, para a taxa da Shopee já ter entrado. Ponto de equilíbrio contábil, sem as parcelas do financiamento.
+        ${RESSALVA_CMV_PE_ ? 'O CMV desses meses foi lançado à mão (peças sem ficha entram com custo zero).' : ''}</p>` : ''}
+        <p>Quanto precisa entrar pra pagar o custo fixo. A margem aqui já desconta o custo do produto, diferente da tabela por canal abaixo. <b>Mesma base da aba DRE</b>: por competência, com receita e CMV vindos de <code>_Receita_Pedidos</code> e <code>_CMV_Consumo</code> — conta em aberto entra, porque competência é o fato e não o pagamento. Por isso a margem daqui é a mesma da DRE, e não a do Fluxo de Caixa. A tabela abaixo é a conta do período filtrado.</p></details>
+      <div style="overflow-x:auto;"><table class="simple" id="tblPE">
         <tr><td>Receita bruta <small>por competência, pela data do pedido</small></td><td class="num val-in">${fmtBRL(eq.receita, 2)}</td></tr>
         <tr><td>Deduções (devolução, desconto) + imposto do Simples <small>pela guia, na competência</small></td><td class="num val-out">−${fmtBRL(eq.deducoes, 2)}</td></tr>
         <tr><td>CMV (tecido, aviamento, facção)</td><td class="num val-out">−${fmtBRL(eq.cmv, 2)}</td></tr>
