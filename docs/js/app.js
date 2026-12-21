@@ -1630,6 +1630,11 @@ function margemPorCanal_(rows) {
    O fixo e o do cadastro (vigente), como no PE do periodo. Sem financiamento:
    este e o PE CONTABIL; o de caixa (com servico da divida) espera o numero do
    DRE, que sai da DRE e nao da FPV. */
+/* 21/12: a ressalva antiga do CMV (~12%, "uns R$ 4 mil") estava ERRADA (DRE):
+   so setembro estava furado e agora sai da regua pela cobertura de ficha.
+   A ressalva que fica e outra e e real: a taxa do ML e do site de ago-out foi
+   lancada so em 08/12, com competencia errada, entao a variavel desses meses
+   sai baixa e a meta sai baixa. Some quando o DRE arrumar a competencia. */
 const RESSALVA_CMV_PE_ = true;
 /* META DO MES (pedido da Karol, 22/10/2026; formula do DRE).
      MC   = MC de referencia (agregada dos 3 meses fechados, peReferencia_)
@@ -1732,6 +1737,21 @@ function blocoMetaMes_() {
   </div>`;
 }
 
+/* COBERTURA DE FICHA (21/12/2026, regra do DRE). Fração das peças vendidas no
+   mês SEM ficha técnica, lida da própria _CMV_Consumo (qtd = peças, alerta =
+   sem ficha). Mês acima de 10% não tem CMV de fonte completa: sai da régua do
+   ponto de equilíbrio pelo mesmo caminho que mês sem fonte, sem fator no
+   código e sem ressalva escrita à mão. Setembro/26 (19,5%) sai; volta sozinho
+   quando o CMV dele for refeito. Sem dado de peças: 0 (não exclui). */
+function coberturaFichaMes_(mes) {
+  let pecas = 0, sem = 0;
+  ((DRE_FONTES && DRE_FONTES.cmv) || []).forEach(function (r) {
+    if (r.mes !== mes) return;
+    pecas += Number(r.qtd) || 0; sem += Number(r.alerta) || 0;
+  });
+  return pecas ? sem / pecas : 0;
+}
+
 function peReferencia_() {
   const hoje = startOfDay_(new Date());
   const fixasMes = (precifDespesasFixas || [])
@@ -1746,6 +1766,7 @@ function peReferencia_() {
     if (!chave) break;                                          // fora da memoria
     const pg = agregadoDre_(ini, fim, FLUXO_CACHE[chave]);
     if (!pg || (pg.__mesesSemFonte || []).length) continue;     // fonte incompleta
+    if (coberturaFichaMes_(ymdLocal_(ini).slice(0, 7)) > 0.10) continue;   // CMV furado (DRE 21/12)
     const g = (n) => pg[n] || 0;
     const receita = g('Receita Bruta');
     if (receita <= 0) continue;
@@ -2402,7 +2423,7 @@ function renderKpis(el, rows) {
         </div>
         <div class="kpi-foot">Custo fixo ${fmtBRL(ref.fixasMes)} ÷ margem média de ${ref.meses.map(monthLabel).join(', ')} (${fmtPctSimples_(ref.mcPct)}).
           No período: ${fmtBRL(eq.receita)} de ${fmtBRL(metaPeriodo)} (${fmtPctSimples_(cob)}).</div>
-        ${RESSALVA_CMV_PE_ ? '<div class="kpi-foot" style="color:#b26a00;">⚠ A margem usa o CMV atual, ~12% abaixo por peças sem ficha técnica: a meta real é maior.</div>' : ''}
+        ${RESSALVA_CMV_PE_ ? '<div class="kpi-foot" style="color:#b26a00;">⚠ A taxa do ML e do site de ago–out ainda não está no mês certo: esta meta sai baixa até o DRE corrigir.</div>' : ''}
         ${avisoParcial_(eq)}
       </div>`; })() : `
       <div class="kpi ${eq.cobertura >= 1 ? 'ok' : (eq.cobertura >= 0.7 ? 'warn' : 'bad')}">
@@ -2433,11 +2454,11 @@ function renderKpis(el, rows) {
       ${ref.pronto ? `<div class="alerta info pe-meta" style="margin-bottom:.6rem;">
         <div class="pe-meta-valor">Meta mensal: <b>${fmtBRL(ref.pe, 2)}</b></div>
         <div>custo fixo ${fmtBRL(ref.fixasMes, 2)} ÷ margem média de ${ref.meses.map(monthLabel).join(', ')} (<b>${fmtPctSimples_(ref.mcPct)}</b>)</div>
-        ${RESSALVA_CMV_PE_ ? '<div style="color:#b26a00;margin-top:.3rem;">⚠ CMV desses meses ~12% abaixo do real: a meta verdadeira é uns R$ 4 mil maior.</div>' : ''}</div>` : ''}
+        ${RESSALVA_CMV_PE_ ? '<div style="color:#b26a00;margin-top:.3rem;">⚠ A taxa do ML e do site de ago–out ainda não está no mês certo, então esta meta sai baixa. O DRE corrige o lançamento e o aviso some.</div>' : ''}</div>` : ''}
       <details class="sub pe-como"><summary>Como é calculado</summary>
         ${ref.pronto ? `<p>Margem média: receita ${fmtBRL(ref.receita)}, deduções ${fmtBRL(ref.deducoes)}, CMV ${fmtBRL(ref.cmv)}, variáveis ${fmtBRL(ref.variaveis)}.
         Usa só meses fechados há mais de 30 dias, para a taxa da Shopee já ter entrado. Ponto de equilíbrio contábil, sem as parcelas do financiamento.
-        ${RESSALVA_CMV_PE_ ? 'O CMV desses meses foi lançado à mão (peças sem ficha entram com custo zero).' : ''}</p>` : ''}
+        Mês com mais de 10% das peças vendidas sem ficha técnica fica fora da média, porque o custo dele está incompleto.</p>` : ''}
         <p>Quanto precisa entrar pra pagar o custo fixo. A margem aqui já desconta o custo do produto, diferente da tabela por canal abaixo. <b>Mesma base da aba DRE</b>: por competência, com receita e CMV vindos de <code>_Receita_Pedidos</code> e <code>_CMV_Consumo</code> — conta em aberto entra, porque competência é o fato e não o pagamento. Por isso a margem daqui é a mesma da DRE, e não a do Fluxo de Caixa. A tabela abaixo é a conta do período filtrado.</p></details>
       <div style="overflow-x:auto;"><table class="simple" id="tblPE">
         <tr><td>Receita bruta <small>por competência, pela data do pedido</small></td><td class="num val-in">${fmtBRL(eq.receita, 2)}</td></tr>
