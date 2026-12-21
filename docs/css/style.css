@@ -681,3 +681,4 @@ tr.gv-cat-lanc .gv-lanc{margin:0; font-size:12px;}
 #tblPE th{font-family:inherit; font-size:16px; font-weight:700; text-transform:none; letter-spacing:0; color:var(--ink); background:rgba(0,0,0,.035); padding-top:10px; padding-bottom:10px;}
 #tblPE th.num{text-align:right;}
 #tblPE td.num{font-size:16px; font-weight:600;}
+#tblCanal th.num{text-align:right;}

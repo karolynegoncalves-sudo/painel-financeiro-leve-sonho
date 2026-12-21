@@ -4783,15 +4783,15 @@ function renderDreCompetenciaVendas_(corpoPai) {
     return acc;
   });
 
-  let html = '<tr><th>Canal</th>' + serie.map(b => `<th>${b.label}</th>`).join('') + '<th>Total</th></tr>';
+  let html = '<tr><th>Canal</th>' + serie.map(b => `<th class="num">${b.label}</th>`).join('') + '<th class="num">Total</th></tr>';
   canais.forEach(c => {
     const valores = porCanalColuna.map(pc => pc[c] || 0);
     const total = valores.reduce((a, b) => a + b, 0);
-    html += `<tr><td>${c}</td>` + valores.map(v => `<td>${fmtBRL(v, 2)}</td>`).join('') + `<td><b>${fmtBRL(total, 2)}</b></td></tr>`;
+    html += `<tr><td>${c}</td>` + valores.map(v => `<td class="num">${fmtBRL(v, 2)}</td>`).join('') + `<td class="num"><b>${fmtBRL(total, 2)}</b></td></tr>`;
   });
   const totColuna = porCanalColuna.map(pc => Object.values(pc).reduce((a, b) => a + b, 0));
-  html += '<tr><td><b>Total</b></td>' + totColuna.map(v => `<td><b>${fmtBRL(v, 2)}</b></td>`).join('')
-        + `<td><b>${fmtBRL(totalBruto, 2)}</b></td></tr>`;
+  html += '<tr><td><b>Total</b></td>' + totColuna.map(v => `<td class="num"><b>${fmtBRL(v, 2)}</b></td>`).join('')
+        + `<td class="num"><b>${fmtBRL(totalBruto, 2)}</b></td></tr>`;
   /* ERA id="tblDre" AQUI, e era o mesmo id da tabela da DRE.
      getElementById devolve o PRIMEIRO elemento do documento com aquele id,
      que e a tabela da DRE - entao a tabela de canais era escrita EM CIMA da
