@@ -662,3 +662,5 @@ tr.gv-cat-lanc .gv-lanc{margin:0; font-size:12px;}
 .meta-mes .warn .meta-barra > div{background:#B9791F;}
 .meta-mes .bad .meta-barra > div{background:#C0392B;}
 .meta-mes .meta-pe{font-size:12.5px; color:var(--ink);}
+/* Vendas x Resultado x Caixa (21/12): valores, titulos e total alinhados a direita na mesma coluna */
+#tblCruz th.num{text-align:right;}

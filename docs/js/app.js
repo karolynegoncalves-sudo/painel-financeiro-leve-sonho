@@ -2242,10 +2242,10 @@ function renderCruzamento_(rows) {
   const somaDe = (k) => linha.reduce((s, l) => s + l[k], 0);
   const tv = somaDe('vendi'), tr = somaDe('recebi'), tres = somaDe('resultado'), tc = somaDe('caixa');
 
-  let tab = `<tr><th>Mês</th><th>Vendi <small>data da venda</small></th>
-    <th>Recebi <small>data do dinheiro</small></th>
-    <th>Resultado <small>competência</small></th>
-    <th>Caixa <small>variação</small></th></tr>`;
+  let tab = `<tr><th>Mês</th><th class="num">Vendi <small>data da venda</small></th>
+    <th class="num">Recebi <small>data do dinheiro</small></th>
+    <th class="num">Resultado <small>competência</small></th>
+    <th class="num">Caixa <small>variação</small></th></tr>`;
   linha.forEach(l => {
     tab += `<tr class="dre-abre" data-mes="${l.chave}" data-rotulo="${escapeHtml_(l.label)}" title="Clique num valor para ver o que tem dentro"><td>${l.label}</td>
       <td class="num">${fmtBRL(l.vendi, 2)}</td>
