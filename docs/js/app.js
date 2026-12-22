@@ -471,6 +471,7 @@ function aplicarLogin_(data, chave0) {
      painel com 503. Backend antigo ainda manda aqui: usa. Backend novo nao
      manda: NAO zera o que a view propria ja trouxe. */
   if (Array.isArray(data.obrigacoes)) OBRIGACOES = data.obrigacoes;
+  PE_REF_BACKEND = data.peReferencia || null;
   DRE_FONTES = (data.dreFontes && data.dreFontes.receita)
     ? data.dreFontes : { receita: [], cmv: [] };
   /* Que versao do Apps Script respondeu. Salvar o codigo nao publica: o Web App
@@ -1621,21 +1622,20 @@ function margemPorCanal_(rows) {
    - fechado = ultimo dia do mes + 30 dias <= hoje. O 30 vem da LIBERACAO da
      Shopee: a taxa entra quando o pedido libera, 7 a 14 dias depois da venda;
      30 cobre com folga. Setembro so conta a partir de 30/10;
-   - RESSALVA_CMV_PE_: o CMV desses meses foi preenchido a mao e esta ~12%
-     abaixo (pecas sem ficha entram com custo zero) - o guard de fonte nao ve,
-     porque a linha existe, so esta baixa. A meta sai facil demais (~R$ 4 mil).
-     NAO corrigir com fator no codigo: a ressalva sai quando o DRE refizer o
-     CMV com as fichas do site (gatilho dele, nao uma data).
+   - (a ressalva fixa do CMV saiu em 22/12: o PE agora vem pronto do DRE)
    - fonte completa = agregadoDre_ sem __mesesSemFonte.
    O fixo e o do cadastro (vigente), como no PE do periodo. Sem financiamento:
    este e o PE CONTABIL; o de caixa (com servico da divida) espera o numero do
    DRE, que sai da DRE e nao da FPV. */
-/* 21/12: a ressalva antiga do CMV (~12%, "uns R$ 4 mil") estava ERRADA (DRE):
-   so setembro estava furado e agora sai da regua pela cobertura de ficha.
-   A ressalva que fica e outra e e real: a taxa do ML e do site de ago-out foi
-   lancada so em 08/12, com competencia errada, entao a variavel desses meses
-   sai baixa e a meta sai baixa. Some quando o DRE arrumar a competencia. */
-const RESSALVA_CMV_PE_ = true;
+/* 22/12/2026: O PE DE REFERENCIA VEM PRONTO DO BACKEND (contrato com o DRE).
+   Havia tres lugares calculando o mesmo numero (o DRE, este front e uma
+   ressalva fixa escrita a mao) e eles divergiram: a tela mostrou ~47 mil com o
+   aviso de "uns R$ 4 mil a mais" enquanto o DRE media 58.945. Agora quem calcula
+   o numero tambem redige o aviso (campo ressalva), e o front so le e formata.
+   SEM FALLBACK: se o campo nao vier, a tela diz "meta em revisao". Voltar ao
+   calculo antigo quando o backend falha e exatamente como se volta a ter dois
+   numeros sem ninguem perceber. */
+let PE_REF_BACKEND = null;
 /* META DO MES (pedido da Karol, 22/10/2026; formula do DRE).
      MC   = MC de referencia (agregada dos 3 meses fechados, peReferencia_)
      PE   = custo fixo vigente / MC                -> "nao dar prejuizo"
@@ -1685,13 +1685,14 @@ function metaDoMes_() {
      pergunta ("como estou ESTE mes") e vem rotulado por ele. */
   if (!ref.pronto) return null;
   const mc = ref.mcPct, cobertura = null;
-  const fonteMc = 'régua dos últimos 3 meses fechados: ' + ref.meses.map(monthLabel).join(', ');
+  const fonteMc = 'medida pelo DRE em ' + (ref.medidoEm ? ref.medidoEm.split('-').reverse().join('/') : '—')
+    + (ref.meses.length ? ', com ' + ref.meses.map(monthLabel).join(', ') : '');
   if (!mc) return null;
   const vendas = (VENDAS_ROWS || []).filter(v => v.contaReceita && v.date.getFullYear() === y && v.date.getMonth() === m);
   const faturado = vendas.reduce((t, v) => t + v.total, 0);
   const obrig = (OBRIGACOES || []).filter(o => String(o.quitada || '').toUpperCase() !== 'S');
   const somaObrig = obrig.reduce((t, o) => t + (Number(o.valor) || 0), 0);
-  const pe = fixas / mc;
+  const pe = ref.pe;
   const meta = pe + somaObrig / mc;
   const ritmo = decorridos ? faturado / decorridos : 0;
   const projecao = ritmo * diasMes;
@@ -1703,7 +1704,11 @@ function metaDoMes_() {
 
 function blocoMetaMes_() {
   const d = metaDoMes_();
-  if (!d) return '';
+  if (!d) {
+    const r = peReferencia_();
+    return r.emRevisao ? `<div class="panel meta-mes"><h3>Meta do mês</h3>
+      <div class="sub"><b>Meta em revisão:</b> ${escapeHtml_(r.motivo)}. Assim que o número chegar, a barra volta.</div></div>` : '';
+  }
   const F = (v) => fmtBRL(v, 2);
   const barra = (titulo, sub, alvo, porDia) => {
     const cob = alvo ? d.faturado / alvo : 0;
@@ -1737,54 +1742,24 @@ function blocoMetaMes_() {
   </div>`;
 }
 
-/* COBERTURA DE FICHA (21/12/2026, regra do DRE). Fração das peças vendidas no
-   mês SEM ficha técnica, lida da própria _CMV_Consumo (qtd = peças, alerta =
-   sem ficha). Mês acima de 10% não tem CMV de fonte completa: sai da régua do
-   ponto de equilíbrio pelo mesmo caminho que mês sem fonte, sem fator no
-   código e sem ressalva escrita à mão. Setembro/26 (19,5%) sai; volta sozinho
-   quando o CMV dele for refeito. Sem dado de peças: 0 (não exclui). */
-function coberturaFichaMes_(mes) {
-  let pecas = 0, sem = 0;
-  ((DRE_FONTES && DRE_FONTES.cmv) || []).forEach(function (r) {
-    if (r.mes !== mes) return;
-    pecas += Number(r.qtd) || 0; sem += Number(r.alerta) || 0;
-  });
-  return pecas ? sem / pecas : 0;
-}
-
+/* Le o PE de referencia do backend (DRE). Confere que os componentes somam
+   1 - MC; se nao somam, o defeito e do backend e a tela mostra "em revisao"
+   em vez de um numero inconsistente (regra do DRE, 22/12). */
 function peReferencia_() {
-  const hoje = startOfDay_(new Date());
-  const fixasMes = (precifDespesasFixas || [])
-    .filter(d => d.vigente !== false)
-    .reduce((s, d) => s + (Number(d.valorMensal || d.valor || 0)), 0);
-  const escolhidos = [];
-  for (let k = 1; k <= 12 && escolhidos.length < 3; k++) {
-    const ini = new Date(hoje.getFullYear(), hoje.getMonth() - k, 1);
-    const fim = endOfDay_(new Date(hoje.getFullYear(), hoje.getMonth() - k + 1, 0));
-    if (addDays_(startOfDay_(fim), 30) > hoje) continue;      // ainda enchendo
-    const chave = chaveQueCobre_(ymdLocal_(ini), ymdLocal_(fim));
-    if (!chave) break;                                          // fora da memoria
-    const pg = agregadoDre_(ini, fim, FLUXO_CACHE[chave]);
-    if (!pg || (pg.__mesesSemFonte || []).length) continue;     // fonte incompleta
-    if (coberturaFichaMes_(ymdLocal_(ini).slice(0, 7)) > 0.10) continue;   // CMV furado (DRE 21/12)
-    const g = (n) => pg[n] || 0;
-    const receita = g('Receita Bruta');
-    if (receita <= 0) continue;
-    escolhidos.push({
-      chave: ymdLocal_(ini).slice(0, 7), receita: receita,
-      deducoes: -(g('Deduções da Receita') + g(GRUPO_IMPOSTO)),
-      cmv: -g('CMV'), variaveis: -g('Despesas Variáveis de Venda')
-    });
-  }
-  if (escolhidos.length < 3) return { pronto: false, fixasMes: fixasMes, meses: escolhidos.map(m => m.chave) };
-  const soma = (c) => escolhidos.reduce((t, m) => t + m[c], 0);
-  const receita = soma('receita'), deducoes = soma('deducoes'), cmv = soma('cmv'), variaveis = soma('variaveis');
-  const mc = receita - deducoes - cmv - variaveis;
-  const mcPct = receita ? mc / receita : 0;
+  const r = PE_REF_BACKEND;
+  const emRevisao = (motivo) => ({ pronto: false, emRevisao: true, motivo: motivo });
+  if (!r) return emRevisao('o DRE ainda está publicando a meta');
+  const pe = Number(r.pe) || 0, mcPct = Number(r.mcPct) || 0;
+  if (pe <= 0 || mcPct <= 0) return emRevisao('o DRE marcou a meta como indisponível');
+  const c = r.componentes || {};
+  const somaComp = ['cmvPct', 'taxaPct', 'impostoPct', 'devolucaoPct'].reduce((t, k) => t + (Number(c[k]) || 0), 0);
+  if (Math.abs(somaComp + mcPct - 1) > 0.002) return emRevisao('as partes da margem não fecham; o DRE foi avisado');
   return {
-    pronto: mcPct > 0, fixasMes: fixasMes, meses: escolhidos.map(m => m.chave).reverse(),
-    receita: receita, deducoes: deducoes, cmv: cmv, variaveis: variaveis, mc: mc, mcPct: mcPct,
-    pe: mcPct > 0 ? fixasMes / mcPct : 0
+    pronto: true, pe: pe, mcPct: mcPct, fixasMes: Number(r.fixasMes) || pe * mcPct,
+    meses: Array.isArray(r.meses) ? r.meses : [],
+    excluidos: Array.isArray(r.excluidos) ? r.excluidos : [],
+    componentes: c, base: String(r.base || ''), medidoEm: String(r.medidoEm || ''),
+    ressalva: String(r.ressalva || '')
   };
 }
 
@@ -2421,27 +2396,15 @@ function renderKpis(el, rows) {
         <div style="margin:.45rem 0 .3rem;height:6px;border-radius:3px;background:rgba(0,0,0,.08);overflow:hidden;">
           <div style="height:100%;width:${Math.min(100, cob * 100).toFixed(1)}%;border-radius:3px;background:currentColor;opacity:.55;"></div>
         </div>
-        <div class="kpi-foot">Custo fixo ${fmtBRL(ref.fixasMes)} ÷ margem média de ${ref.meses.map(monthLabel).join(', ')} (${fmtPctSimples_(ref.mcPct)}).
+        <div class="kpi-foot">Custo fixo ${fmtBRL(ref.fixasMes)} ÷ margem de ${fmtPctSimples_(ref.mcPct)}.
           No período: ${fmtBRL(eq.receita)} de ${fmtBRL(metaPeriodo)} (${fmtPctSimples_(cob)}).</div>
-        ${RESSALVA_CMV_PE_ ? '<div class="kpi-foot" style="color:#b26a00;">⚠ A taxa do ML e do site de ago–out ainda não está no mês certo: esta meta sai baixa até o DRE corrigir.</div>' : ''}
+        ${ref.ressalva ? '<div class="kpi-foot" style="color:#b26a00;">⚠ ' + escapeHtml_(ref.ressalva) + '</div>' : ''}
         ${avisoParcial_(eq)}
       </div>`; })() : `
-      <div class="kpi ${eq.cobertura >= 1 ? 'ok' : (eq.cobertura >= 0.7 ? 'warn' : 'bad')}">
-        <div class="kpi-label">Ponto de equilíbrio</div>
-        <div class="kpi-value">${eq.faturamentoNecessario ? fmtBRL(eq.faturamentoNecessario) : '—'}</div>
-        ${eq.faturamentoNecessario ? `
-        <div style="margin:.45rem 0 .3rem;height:6px;border-radius:3px;background:rgba(0,0,0,.08);overflow:hidden;">
-          <div style="height:100%;width:${Math.min(100, eq.cobertura * 100).toFixed(1)}%;border-radius:3px;background:currentColor;opacity:.55;"></div>
-        </div>` : ''}
-        <div class="kpi-foot">${eq.faturamentoNecessario
-          ? 'Meta de ' + eq.meses + ' mês(es) — custo fixo cheio. Você fez ' + fmtBRL(eq.receita)
-            + ' (' + fmtPctSimples_(eq.cobertura) + ')'
-            + (eq.cobertura >= 1
-              ? '. Passou em ' + fmtBRL(eq.receita - eq.faturamentoNecessario) + '.'
-              : '. Faltam ' + fmtBRL(eq.faturamentoNecessario - eq.receita) + '.')
-          : motivoSemEquilibrio_(eq)}</div>
-        <div class="kpi-foot" style="color:var(--muted);">Margem só deste período — a meta pela média dos meses fechados aparece quando eles carregarem.</div>
-        ${avisoParcial_(eq)}
+      <div class="kpi warn">
+        <div class="kpi-label">Ponto de equilíbrio <small style="text-transform:none;letter-spacing:0;">meta mensal</small></div>
+        <div class="kpi-value">em revisão</div>
+        <div class="kpi-foot">${escapeHtml_(ref.motivo || '')}.</div>
       </div>`}
     </div>
 
@@ -2453,12 +2416,16 @@ function renderKpis(el, rows) {
       <h3>Ponto de equilíbrio</h3>
       ${ref.pronto ? `<div class="alerta info pe-meta" style="margin-bottom:.6rem;">
         <div class="pe-meta-valor">Meta mensal: <b>${fmtBRL(ref.pe, 2)}</b></div>
-        <div>custo fixo ${fmtBRL(ref.fixasMes, 2)} ÷ margem média de ${ref.meses.map(monthLabel).join(', ')} (<b>${fmtPctSimples_(ref.mcPct)}</b>)</div>
-        ${RESSALVA_CMV_PE_ ? '<div style="color:#b26a00;margin-top:.3rem;">⚠ A taxa do ML e do site de ago–out ainda não está no mês certo, então esta meta sai baixa. O DRE corrige o lançamento e o aviso some.</div>' : ''}</div>` : ''}
+        <div>custo fixo ${fmtBRL(ref.fixasMes, 2)} ÷ margem de contribuição de <b>${fmtPctSimples_(ref.mcPct)}</b></div>
+        ${ref.ressalva ? '<div style="color:#b26a00;margin-top:.3rem;">⚠ ' + escapeHtml_(ref.ressalva) + '</div>' : ''}</div>`
+      : `<div class="alerta pe-meta" style="margin-bottom:.6rem;"><div class="pe-meta-valor">Meta mensal: em revisão</div>
+        <div>${escapeHtml_(ref.motivo || '')}.</div></div>`}
       <details class="sub pe-como"><summary>Como é calculado</summary>
-        ${ref.pronto ? `<p>Margem média: receita ${fmtBRL(ref.receita)}, deduções ${fmtBRL(ref.deducoes)}, CMV ${fmtBRL(ref.cmv)}, variáveis ${fmtBRL(ref.variaveis)}.
-        Usa só meses fechados há mais de 30 dias, para a taxa da Shopee já ter entrado. Ponto de equilíbrio contábil, sem as parcelas do financiamento.
-        Mês com mais de 10% das peças vendidas sem ficha técnica fica fora da média, porque o custo dele está incompleto.</p>` : ''}
+        ${ref.pronto ? (() => {
+          const c = ref.componentes, P = (k) => fmtPctSimples_(Number(c[k]) || 0);
+          return `<p>De cada R$ 100 vendidos: custo do produto ${P('cmvPct')}, taxa dos canais ${P('taxaPct')}, imposto ${P('impostoPct')} e devolução ${P('devolucaoPct')}. Sobram <b>${fmtPctSimples_(ref.mcPct)}</b> para pagar o custo fixo.</p>
+          <p>Meses usados: ${ref.meses.map(monthLabel).join(', ') || '—'}.${ref.excluidos.length ? ' Fora da conta: ' + ref.excluidos.map(x => monthLabel(x.mes) + ' (' + escapeHtml_(x.motivo || '') + ')').join(', ') + '.' : ''}
+          Número calculado pelo DRE${ref.base === 'regua' ? ' com a régua de taxas medida' : ''}${ref.medidoEm ? ', em ' + ref.medidoEm.split('-').reverse().join('/') : ''}. Sem as parcelas do financiamento.</p>`; })() : ''}
         <p>Quanto precisa entrar pra pagar o custo fixo. A margem aqui já desconta o custo do produto, diferente da tabela por canal abaixo. <b>Mesma base da aba DRE</b>: por competência, com receita e CMV vindos de <code>_Receita_Pedidos</code> e <code>_CMV_Consumo</code> — conta em aberto entra, porque competência é o fato e não o pagamento. Por isso a margem daqui é a mesma da DRE, e não a do Fluxo de Caixa. A tabela abaixo é a conta do período filtrado.</p></details>
       <div style="overflow-x:auto;"><table class="simple" id="tblPE">
         <tr><td>Receita bruta <small>por competência, pela data do pedido</small></td><td class="num val-in">${fmtBRL(eq.receita, 2)}</td></tr>
@@ -2468,7 +2435,7 @@ function renderKpis(el, rows) {
         <tr><th>Margem de contribuição <small>é isto que sobra pra pagar o custo fixo</small></th><th class="num val-in">${fmtBRL(eq.mc, 2)} · ${fmtPctSimples_(eq.mcPct)}</th></tr>
         <tr><td>Custo fixo no período <small>${fmtBRL(eq.fixasMes, 2)}/mês × ${eq.meses} mês(es) — cheio, não rateado por dia</small></td><td class="num val-out">−${fmtBRL(eq.fixasPeriodo, 2)}</td></tr>
         <tr><th>Resultado</th><th class="num ${eq.mc - eq.fixasPeriodo >= 0 ? 'val-in' : 'val-out'}">${fmtBRL(eq.mc - eq.fixasPeriodo, 2)}</th></tr>
-        <tr><th>Faturamento necessário <small>o ponto de equilíbrio</small></th><th class="num">${eq.faturamentoNecessario ? fmtBRL(eq.faturamentoNecessario, 2) : '—'}</th></tr>
+        <tr><th>Faturamento necessário <small>com a margem só deste período, não é a meta</small></th><th class="num">${eq.faturamentoNecessario ? fmtBRL(eq.faturamentoNecessario, 2) : '—'}</th></tr>
       </table></div>
       <div class="sub" style="margin-top:.6rem;">${eq.faturamentoNecessario
         ? (eq.cobertura >= 1
