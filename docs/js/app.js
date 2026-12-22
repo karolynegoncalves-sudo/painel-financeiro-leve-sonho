@@ -1575,7 +1575,9 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
     const v = vendasPorMes[m]; total += v;
     if (!(v > 0)) return;
     if (valida(m)) { custo += v * soma(linhasCmv, m) / recDo(m); coberta += v; return; }
-    const ref = validas.filter(x => x < m).slice(-3);
+    /* DRE 22/12: so celulas com ate 6 meses de idade; so mais velhas -> sem custo */
+    const idx = x => (+x.slice(0, 4)) * 12 + (+x.slice(5, 7));
+    const ref = validas.filter(x => x < m && idx(m) - idx(x) <= 6).slice(-3);
     if (ref.length >= 2) {
       const c3 = ref.reduce((t, x) => t + soma(linhasCmv, x), 0), r3 = ref.reduce((t, x) => t + recDo(x), 0);
       custo += v * c3 / r3; coberta += v; estimados.push(m); ref.forEach(x => base.add(x));
