@@ -5374,7 +5374,7 @@ function renderPrecificacao(el) {
        comunicacao ja foi barrada antes de chegar neste ponto. */
     el.innerHTML = '<div class="section-head"><h2 class="section-title">Ficha de Preço</h2></div>'
       + '<div class="state-msg">A planilha respondeu, mas veio vazio: '
-      + [!modelos.length ? 'rendimento por tamanho (aba _Precificacao_Rendimento)' : '',
+      + [!modelos.length ? 'rendimento por tamanho (aba _Precificacao_Rendimento; confira se a linha 1 tem exatamente tipoProduto, tamanho, metros e metros2)' : '',
          !canais.length ? 'taxas por canal (aba _Precificacao_Config)' : ''].filter(Boolean).join(' e ')
       + '. Avise o chat DRE. <b>Não rode setupWorkbook</b>: ele regrava as abas com dados de exemplo e apaga o que foi preenchido à mão.</div>';
     return;
