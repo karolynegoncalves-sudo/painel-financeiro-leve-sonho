@@ -1536,14 +1536,25 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
   const k = canalChave_(canal);
   const soma = (lista, m) => (lista || []).filter(r => r.mes === m && canalChave_(r.canal) === k)
     .reduce((t, r) => t + (Number(r.valor) || 0), 0);
-  let custo = 0, coberta = 0, total = 0; const semCusto = [];
+  /* Mes sem custo publicado (o corrente): usa o custo % medio dos ate 3
+     ultimos meses do MESMO canal com custo publicado, e a tela marca
+     "custo pela média de ...". E a mesma logica da Ficha de Preco, que
+     precifica com custo-padrao, e some sozinho quando o DRE publica o mes. */
+  const mesesComCusto = [...new Set(((DRE_FONTES && DRE_FONTES.cmv) || [])
+    .filter(r => canalChave_(r.canal) === k && Number(r.valor) > 0).map(r => r.mes))].sort();
+  let custo = 0, coberta = 0, total = 0; const semCusto = [], estimados = [], base = new Set();
   Object.keys(vendasPorMes).forEach(m => {
     const v = vendasPorMes[m]; total += v;
     const cmv = soma(DRE_FONTES && DRE_FONTES.cmv, m), rec = soma(DRE_FONTES && DRE_FONTES.receita, m);
-    if (cmv > 0 && rec > 0) { custo += v * cmv / rec; coberta += v; }
-    else if (v > 0) semCusto.push(m);
+    if (cmv > 0 && rec > 0) { custo += v * cmv / rec; coberta += v; return; }
+    if (!(v > 0)) return;
+    const ref = mesesComCusto.filter(x => x < m).slice(-3);
+    const c3 = ref.reduce((t, x) => t + soma(DRE_FONTES.cmv, x), 0), r3 = ref.reduce((t, x) => t + soma(DRE_FONTES.receita, x), 0);
+    if (c3 > 0 && r3 > 0) { custo += v * c3 / r3; coberta += v; estimados.push(m); ref.forEach(x => base.add(x)); }
+    else semCusto.push(m);
   });
-  return { custo: custo, cobertura: total ? coberta / total : 0, semCusto: semCusto.sort() };
+  return { custo: custo, cobertura: total ? coberta / total : 0, semCusto: semCusto.sort(),
+           estimados: estimados.sort(), base: [...base].sort() };
 }
 
 function devolucaoDoCanal_(canal) {
@@ -2524,7 +2535,7 @@ function renderKpis(el, rows) {
 
     <div class="panel">
       <h3>Vendas e margem por canal</h3>
-      <div class="sub">Receita pela data da venda, menos a taxa real de cada canal — imposto, comissão, antecipação e a cobrança fixa por pedido. <b>Agora desconta o custo das peças</b> (mesma base da aba DRE), então a margem é comparável com a da Ficha de Preço. Mês cujo custo o DRE ainda não fechou fica sem custo e a margem não aparece: para ver o número final, filtre meses fechados. Canal marcado com <span class="pill md">estimado</span> tem taxa não medida ainda. A coluna <b>Devolução</b> desconta só o que se perde de verdade (a peça que não volta e R$ 0,49 por pedido), pelo mês da venda; canal sem medição aparece como “não medido”.</div>
+      <div class="sub">Receita pela data da venda, menos a taxa real de cada canal — imposto, comissão, antecipação e a cobrança fixa por pedido. <b>Agora desconta o custo das peças</b> (mesma base da aba DRE), então a margem é comparável com a da Ficha de Preço. Mês cujo custo o DRE ainda não fechou (o corrente) usa o custo médio dos últimos meses fechados do mesmo canal, como a Ficha de Preço faz, e troca sozinho pelo custo exato quando o mês é fechado. Canal marcado com <span class="pill md">estimado</span> tem taxa não medida ainda. A coluna <b>Devolução</b> desconta só o que se perde de verdade (a peça que não volta e R$ 0,49 por pedido), pelo mês da venda; canal sem medição aparece como “não medido”.</div>
       <div style="overflow-x:auto;"><table class="simple" id="tblCanais"></table></div>
       <div class="chart-box" style="height:260px; margin-top:16px;"><canvas id="chartCanais"></canvas></div>
     </div>
@@ -2593,7 +2604,7 @@ function renderKpis(el, rows) {
         + `<td class="num">${totalCanais ? fmtPctSimples_(c.receita / totalCanais) : '—'}</td>`
         + `<td class="num val-out">−${fmtBRL(c.taxa, 2)}<small>${detTaxa}</small></td>`
         + (c.cp.custo > 0
-          ? `<td class="num val-out">−${fmtBRL(c.cp.custo, 2)}<small>${c.receita ? fmtPctSimples_(c.cp.custo / c.receita) : '—'} da venda${c.cp.cobertura < 0.999 ? ' · sem custo: ' + c.cp.semCusto.map(monthLabel).join(', ') : ''}</small></td>`
+          ? `<td class="num val-out">−${fmtBRL(c.cp.custo, 2)}<small>${c.receita ? fmtPctSimples_(c.cp.custo / c.receita) : '—'} da venda${c.cp.estimados.length ? ' · ' + c.cp.estimados.map(monthLabel).join(', ') + ' pela média de ' + c.cp.base.map(monthLabel).join(', ') : ''}${c.cp.semCusto.length ? ' · sem custo: ' + c.cp.semCusto.map(monthLabel).join(', ') : ''}</small></td>`
           : `<td class="num" style="color:var(--muted)">—<small>custo ainda não apurado${c.cp.semCusto.length ? ' (' + c.cp.semCusto.map(monthLabel).join(', ') + ')' : ''}</small></td>`)
         + (c.dev.estado === 'medido'
           ? `<td class="num val-out">−${fmtBRL(c.devValor, 2)}<small>${c.dev.pedidos} pedido(s) · peça perdida${c.dev.medidoEm ? ' · medido ' + escapeHtml_(c.dev.medidoEm.split('-').reverse().join('/')) : ''}</small></td>`
