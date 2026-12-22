@@ -1547,13 +1547,28 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
        estima ("sem custo"). */
   const hoje = new Date();
   const mesAberto = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0');
-  const valida = m => {
-    if (m >= mesAberto) return false;
+  /* - mes que o DRE marcou em dreFontes.cmvEmRevisao nunca vale;
+     - regua do proprio numero (DRE 22/12): custo medio por peca do mes contra
+       a mediana das ate 3 celulas validas anteriores do canal; desvio > 20%
+       derruba a celula sozinho. Teria pego o dez/26 da Shopee em 02/12 (-47%). */
+  const emRevisao = new Set((DRE_FONTES && DRE_FONTES.cmvEmRevisao) || []);
+  const mediana = a => { const b = a.slice().sort((x, y) => x - y), h = b.length >> 1;
+    return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; };
+  const okMes = {}, porPeca = {}, desvio = {};
+  [...new Set(linhasCmv.map(r => r.mes))].sort().forEach(m => {
+    okMes[m] = false;
     const cmv = soma(linhasCmv, m), rec = recDo(m), qtd = soma(linhasCmv, m, 'qtd');
-    if (!(cmv > 0 && rec > 0 && qtd > 0)) return false;
-    return soma(linhasCmv, m, 'alerta') / qtd <= 0.10;
-  };
-  const validas = [...new Set(linhasCmv.map(r => r.mes))].filter(valida).sort();
+    if (!(cmv > 0 && rec > 0 && qtd > 0)) return;
+    porPeca[m] = cmv / qtd;
+    const ant = Object.keys(okMes).filter(x => x < m && okMes[x]).sort().slice(-3).map(x => porPeca[x]);
+    if (ant.length >= 2) desvio[m] = porPeca[m] / mediana(ant) - 1;
+    if (m >= mesAberto || emRevisao.has(m)) return;
+    if (soma(linhasCmv, m, 'alerta') / qtd > 0.10) return;
+    if (desvio[m] !== undefined && Math.abs(desvio[m]) > 0.20) return;
+    okMes[m] = true;
+  });
+  const valida = m => okMes[m] === true;
+  const validas = Object.keys(okMes).filter(valida).sort();
   let custo = 0, coberta = 0, total = 0; const semCusto = [], estimados = [], base = new Set();
   Object.keys(vendasPorMes).forEach(m => {
     const v = vendasPorMes[m]; total += v;
@@ -1566,7 +1581,9 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
     } else semCusto.push(m);
   });
   return { custo: custo, cobertura: total ? coberta / total : 0, semCusto: semCusto.sort(),
-           estimados: estimados.sort(), base: [...base].sort() };
+           estimados: estimados.sort(), base: [...base].sort(),
+           alarmes: Object.keys(desvio).filter(m => Math.abs(desvio[m]) > 0.20 && vendasPorMes[m] > 0)
+             .sort().map(m => ({ mes: m, desvio: desvio[m] })) };
 }
 
 function devolucaoDoCanal_(canal) {
@@ -2616,7 +2633,7 @@ function renderKpis(el, rows) {
         + `<td class="num">${totalCanais ? fmtPctSimples_(c.receita / totalCanais) : '—'}</td>`
         + `<td class="num val-out">−${fmtBRL(c.taxa, 2)}<small>${detTaxa}</small></td>`
         + (c.cp.custo > 0
-          ? `<td class="num val-out">−${fmtBRL(c.cp.custo, 2)}<small>${c.receita ? fmtPctSimples_(c.cp.custo / c.receita) : '—'} da venda${c.cp.estimados.length ? ' · ' + c.cp.estimados.map(monthLabel).join(', ') + ' estimado pela média de ' + c.cp.base.map(monthLabel).join(', ') : ''}${c.cp.semCusto.length ? ' · sem custo: ' + c.cp.semCusto.map(monthLabel).join(', ') : ''}</small></td>`
+          ? `<td class="num val-out">−${fmtBRL(c.cp.custo, 2)}<small>${c.receita ? fmtPctSimples_(c.cp.custo / c.receita) : '—'} da venda${c.cp.estimados.length ? ' · ' + c.cp.estimados.map(monthLabel).join(', ') + ' estimado pela média de ' + c.cp.base.map(monthLabel).join(', ') : ''}${c.cp.semCusto.length ? ' · sem custo: ' + c.cp.semCusto.map(monthLabel).join(', ') : ''}${c.cp.alarmes.length ? ' · <b>custo gravado em revisão: ' + c.cp.alarmes.map(a => monthLabel(a.mes) + ' ' + (a.desvio > 0 ? '+' : '') + Math.round(a.desvio * 100) + '% por peça').join(', ') + '</b>' : ''}</small></td>`
           : `<td class="num" style="color:var(--muted)">—<small>custo ainda não apurado${c.cp.semCusto.length ? ' (' + c.cp.semCusto.map(monthLabel).join(', ') + ')' : ''}</small></td>`)
         + (c.dev.estado === 'medido'
           ? `<td class="num val-out">−${fmtBRL(c.devValor, 2)}<small>${c.dev.pedidos} pedido(s) · peça perdida${c.dev.medidoEm ? ' · medido ' + escapeHtml_(c.dev.medidoEm.split('-').reverse().join('/')) : ''}</small></td>`
