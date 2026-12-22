@@ -4128,7 +4128,15 @@ async function linhaPrivateLabel_(tbl) {
   try {
     if (!SERVICOS_CACHE_) {
       const d = await apiFetch_('servicos', idToken, 1);
-      if (!d || !d.servicos || !d.servicos.porMes) return;   // backend antigo: não promete nada
+      if (!d || !d.servicos || !d.servicos.porMes) {          // backend antigo: avisa, nao inventa
+        if (!tbl.isConnected) return;
+        const ta = document.createElement('tr');
+        ta.className = 'linha-pl';
+        ta.innerHTML = '<td>Private label / serviços</td><td colspan="9" class="sub">'
+          + 'aguardando o DRE republicar o backend (a versão no ar ainda não entrega os serviços por mês)</td>';
+        tbl.appendChild(ta);
+        return;
+      }
       SERVICOS_CACHE_ = d.servicos;
     }
     if (!tbl.isConnected) return;
