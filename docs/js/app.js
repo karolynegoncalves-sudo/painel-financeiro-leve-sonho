@@ -1540,13 +1540,18 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
      ultimos meses do MESMO canal com custo publicado, e a tela marca
      "custo pela média de ...". E a mesma logica da Ficha de Preco, que
      precifica com custo-padrao, e some sozinho quando o DRE publica o mes. */
+  /* 22/12 (DRE): mes ABERTO nunca usa o CMV gravado, mesmo que exista: o de
+     dez/26 saiu ~45% baixo (tecido zerado) e passava pela trava dos 5%.
+     O corte e por DATA, nao por "tem custo". */
+  const hoje = new Date();
+  const mesAberto = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0');
   const mesesComCusto = [...new Set(((DRE_FONTES && DRE_FONTES.cmv) || [])
-    .filter(r => canalChave_(r.canal) === k && Number(r.valor) > 0).map(r => r.mes))].sort();
+    .filter(r => canalChave_(r.canal) === k && Number(r.valor) > 0 && r.mes < mesAberto).map(r => r.mes))].sort();
   let custo = 0, coberta = 0, total = 0; const semCusto = [], estimados = [], base = new Set();
   Object.keys(vendasPorMes).forEach(m => {
     const v = vendasPorMes[m]; total += v;
     const cmv = soma(DRE_FONTES && DRE_FONTES.cmv, m), rec = soma(DRE_FONTES && DRE_FONTES.receita, m);
-    if (cmv > 0 && rec > 0) { custo += v * cmv / rec; coberta += v; return; }
+    if (m < mesAberto && cmv > 0 && rec > 0) { custo += v * cmv / rec; coberta += v; return; }
     if (!(v > 0)) return;
     const ref = mesesComCusto.filter(x => x < m).slice(-3);
     const c3 = ref.reduce((t, x) => t + soma(DRE_FONTES.cmv, x), 0), r3 = ref.reduce((t, x) => t + soma(DRE_FONTES.receita, x), 0);
