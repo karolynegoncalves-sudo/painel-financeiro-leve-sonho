@@ -1534,29 +1534,36 @@ function canalChave_(x) {
    apurado" e, se for mais de 5% da venda do canal, a margem nao e mostrada. */
 function custoPecasDoCanal_(canal, vendasPorMes) {
   const k = canalChave_(canal);
-  const soma = (lista, m) => (lista || []).filter(r => r.mes === m && canalChave_(r.canal) === k)
-    .reduce((t, r) => t + (Number(r.valor) || 0), 0);
-  /* Mes sem custo publicado (o corrente): usa o custo % medio dos ate 3
-     ultimos meses do MESMO canal com custo publicado, e a tela marca
-     "custo pela média de ...". E a mesma logica da Ficha de Preco, que
-     precifica com custo-padrao, e some sozinho quando o DRE publica o mes. */
-  /* 22/12 (DRE): mes ABERTO nunca usa o CMV gravado, mesmo que exista: o de
-     dez/26 saiu ~45% baixo (tecido zerado) e passava pela trava dos 5%.
-     O corte e por DATA, nao por "tem custo". */
+  const linhasCmv = ((DRE_FONTES && DRE_FONTES.cmv) || []).filter(r => canalChave_(r.canal) === k);
+  const soma = (lista, m, campo) => lista.filter(r => r.mes === m)
+    .reduce((t, r) => t + (Number(r[campo || 'valor']) || 0), 0);
+  const recDo = m => soma(((DRE_FONTES && DRE_FONTES.receita) || []).filter(r => canalChave_(r.canal) === k), m);
+  /* Regras do DRE (22/12):
+     - celula (mes x canal) so vale se pecas sem ficha <= 10% das pecas
+       (peca sem ficha entra com custo ZERO: site set/26 tinha 98%);
+     - mes ABERTO (por data) nunca usa o CMV gravado (dez/26 saiu ~45% baixo);
+     - mes sem celula valida usa a media das ate 3 ultimas celulas validas do
+       canal, rotulada com os meses que entraram; com menos de 2 validas, nao
+       estima ("sem custo"). */
   const hoje = new Date();
   const mesAberto = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0');
-  const mesesComCusto = [...new Set(((DRE_FONTES && DRE_FONTES.cmv) || [])
-    .filter(r => canalChave_(r.canal) === k && Number(r.valor) > 0 && r.mes < mesAberto).map(r => r.mes))].sort();
+  const valida = m => {
+    if (m >= mesAberto) return false;
+    const cmv = soma(linhasCmv, m), rec = recDo(m), qtd = soma(linhasCmv, m, 'qtd');
+    if (!(cmv > 0 && rec > 0 && qtd > 0)) return false;
+    return soma(linhasCmv, m, 'alerta') / qtd <= 0.10;
+  };
+  const validas = [...new Set(linhasCmv.map(r => r.mes))].filter(valida).sort();
   let custo = 0, coberta = 0, total = 0; const semCusto = [], estimados = [], base = new Set();
   Object.keys(vendasPorMes).forEach(m => {
     const v = vendasPorMes[m]; total += v;
-    const cmv = soma(DRE_FONTES && DRE_FONTES.cmv, m), rec = soma(DRE_FONTES && DRE_FONTES.receita, m);
-    if (m < mesAberto && cmv > 0 && rec > 0) { custo += v * cmv / rec; coberta += v; return; }
     if (!(v > 0)) return;
-    const ref = mesesComCusto.filter(x => x < m).slice(-3);
-    const c3 = ref.reduce((t, x) => t + soma(DRE_FONTES.cmv, x), 0), r3 = ref.reduce((t, x) => t + soma(DRE_FONTES.receita, x), 0);
-    if (c3 > 0 && r3 > 0) { custo += v * c3 / r3; coberta += v; estimados.push(m); ref.forEach(x => base.add(x)); }
-    else semCusto.push(m);
+    if (valida(m)) { custo += v * soma(linhasCmv, m) / recDo(m); coberta += v; return; }
+    const ref = validas.filter(x => x < m).slice(-3);
+    if (ref.length >= 2) {
+      const c3 = ref.reduce((t, x) => t + soma(linhasCmv, x), 0), r3 = ref.reduce((t, x) => t + recDo(x), 0);
+      custo += v * c3 / r3; coberta += v; estimados.push(m); ref.forEach(x => base.add(x));
+    } else semCusto.push(m);
   });
   return { custo: custo, cobertura: total ? coberta / total : 0, semCusto: semCusto.sort(),
            estimados: estimados.sort(), base: [...base].sort() };
@@ -2609,7 +2616,7 @@ function renderKpis(el, rows) {
         + `<td class="num">${totalCanais ? fmtPctSimples_(c.receita / totalCanais) : '—'}</td>`
         + `<td class="num val-out">−${fmtBRL(c.taxa, 2)}<small>${detTaxa}</small></td>`
         + (c.cp.custo > 0
-          ? `<td class="num val-out">−${fmtBRL(c.cp.custo, 2)}<small>${c.receita ? fmtPctSimples_(c.cp.custo / c.receita) : '—'} da venda${c.cp.estimados.length ? ' · ' + c.cp.estimados.map(monthLabel).join(', ') + ' pela média de ' + c.cp.base.map(monthLabel).join(', ') : ''}${c.cp.semCusto.length ? ' · sem custo: ' + c.cp.semCusto.map(monthLabel).join(', ') : ''}</small></td>`
+          ? `<td class="num val-out">−${fmtBRL(c.cp.custo, 2)}<small>${c.receita ? fmtPctSimples_(c.cp.custo / c.receita) : '—'} da venda${c.cp.estimados.length ? ' · ' + c.cp.estimados.map(monthLabel).join(', ') + ' estimado pela média de ' + c.cp.base.map(monthLabel).join(', ') : ''}${c.cp.semCusto.length ? ' · sem custo: ' + c.cp.semCusto.map(monthLabel).join(', ') : ''}</small></td>`
           : `<td class="num" style="color:var(--muted)">—<small>custo ainda não apurado${c.cp.semCusto.length ? ' (' + c.cp.semCusto.map(monthLabel).join(', ') + ')' : ''}</small></td>`)
         + (c.dev.estado === 'medido'
           ? `<td class="num val-out">−${fmtBRL(c.devValor, 2)}<small>${c.dev.pedidos} pedido(s) · peça perdida${c.dev.medidoEm ? ' · medido ' + escapeHtml_(c.dev.medidoEm.split('-').reverse().join('/')) : ''}</small></td>`
