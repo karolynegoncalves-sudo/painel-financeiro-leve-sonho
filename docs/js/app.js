@@ -472,6 +472,8 @@ function aplicarLogin_(data, chave0) {
      manda: NAO zera o que a view propria ja trouxe. */
   if (Array.isArray(data.obrigacoes)) OBRIGACOES = data.obrigacoes;
   PE_REF_BACKEND = data.peReferencia || null;
+  DEVOLUCOES = Array.isArray(data.devolucoes) ? data.devolucoes
+    : (data.dreFontes && Array.isArray(data.dreFontes.devolucoes) ? data.dreFontes.devolucoes : null);
   DRE_FONTES = (data.dreFontes && data.dreFontes.receita)
     ? data.dreFontes : { receita: [], cmv: [] };
   /* Que versao do Apps Script respondeu. Salvar o codigo nao publica: o Web App
@@ -1493,6 +1495,50 @@ const CANAL_PARA_CONFIG = {
   'SHEIN': ['SHEIN']
 };
 
+/* DEVOLUCAO POR CANAL (contrato com o DRE, 22/12/2026). O backend manda
+   devolucoes: [{mes, canal, pedidos, valorReceitaDevolvida, valorPerdido,
+   pecasPerdidas, fonte, medidoEm}], com mes = MES DA VENDA (decisao da Karol).
+   A coluna usa SO valorPerdido: CMV das pecas que nao voltaram + 0,49/pedido.
+   Nao e o valor devolvido: na devolucao a comissao e o Simples voltam, e
+   descontar o pedido inteiro mostraria um prejuizo ~3x maior que o real.
+   valorReceitaDevolvida NAO e usado aqui de proposito: o DRE vai tirar a
+   venda reembolsada da receita na origem, e usar os dois descontaria duas
+   vezes. Regras de exibicao:
+   - so desconta quando TODOS os meses inteiros do filtro estao medidos para o
+     canal; senao "não medido" (nunca proporcional, nunca de outro canal);
+   - devolucao e medida por mes inteiro: filtro que corta mes no meio mostra
+     "mês incompleto" em vez de ratear. */
+let DEVOLUCOES = null;
+function mesesDoFiltro_() {
+  const ini = FILTER.start, fim = FILTER.end;
+  const inteiroIni = ini.getDate() === 1;
+  const ultimo = new Date(fim.getFullYear(), fim.getMonth() + 1, 0).getDate();
+  const inteiroFim = fim.getDate() === ultimo;
+  const meses = [];
+  for (let d = new Date(ini.getFullYear(), ini.getMonth(), 1); d <= fim; d = new Date(d.getFullYear(), d.getMonth() + 1, 1))
+    meses.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
+  return { meses: meses, inteiro: inteiroIni && inteiroFim };
+}
+function devolucaoDoCanal_(canal) {
+  if (!DEVOLUCOES || !DEVOLUCOES.length) return { estado: 'naoMedido' };
+  const f = mesesDoFiltro_();
+  if (!f.inteiro) return { estado: 'mesIncompleto' };
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+  const alvo = norm(canal).replace('nuvemshop', 'site').replace(/^site.*/, 'site');
+  const casa = (c) => { const n = norm(c).replace('nuvemshop', 'site').replace(/^site.*/, 'site'); return n === alvo || n.indexOf(alvo) === 0 || alvo.indexOf(n) === 0; };
+  const doCanal = DEVOLUCOES.filter(d => casa(d.canal));
+  const medidos = new Set(doCanal.map(d => String(d.mes).slice(0, 7)));
+  if (!f.meses.every(m => medidos.has(m))) return { estado: 'naoMedido' };
+  const doPeriodo = doCanal.filter(d => f.meses.indexOf(String(d.mes).slice(0, 7)) >= 0);
+  const datas = doPeriodo.map(d => String(d.medidoEm || '')).filter(Boolean).sort();
+  return {
+    estado: 'medido',
+    valor: doPeriodo.reduce((t, d) => t + (Number(d.valorPerdido) || 0), 0),
+    pedidos: doPeriodo.reduce((t, d) => t + (Number(d.pedidos) || 0), 0),
+    medidoEm: datas.length ? datas[datas.length - 1] : ''
+  };
+}
+
 /**
  * Margem de contribuicao por canal, com a taxa REAL de cada um.
  *
@@ -1583,9 +1629,11 @@ function margemPorCanal_(rows) {
        estimativa so do nao liquidado) substituir a conta. Se ativa sozinho. */
     const faixado = chaves.some(k => Array.isArray(cfg[k].faixas) && cfg[k].faixas.length > 1);
 
-    const mc = receita - taxa;
+    const dev = devolucaoDoCanal_(canal);
+    const devValor = dev.estado === 'medido' ? dev.valor : 0;
+    const mc = receita - taxa - devValor;
     return {
-      canal, receita, pedidos, taxa, pct, fixaUnit, medido, faixado,
+      canal, receita, pedidos, taxa, pct, fixaUnit, medido, faixado, dev, devValor,
       semTaxa: !chaves.length,
       mc, mcPct: receita ? mc / receita : 0,
       ticket: pedidos ? receita / pedidos : 0
@@ -2446,7 +2494,7 @@ function renderKpis(el, rows) {
 
     <div class="panel">
       <h3>Vendas e margem por canal</h3>
-      <div class="sub">Receita pela data da venda, menos a taxa real de cada canal — imposto, comissão, antecipação e a cobrança fixa por pedido. <b>Ainda não desconta o custo do produto</b>: para o número final, veja o ponto de equilíbrio acima. Canal marcado com <span class="pill md">estimado</span> tem taxa não medida ainda.</div>
+      <div class="sub">Receita pela data da venda, menos a taxa real de cada canal — imposto, comissão, antecipação e a cobrança fixa por pedido. <b>Ainda não desconta o custo do produto</b>: para o número final, veja o ponto de equilíbrio acima. Canal marcado com <span class="pill md">estimado</span> tem taxa não medida ainda. A coluna <b>Devolução</b> desconta só o que se perde de verdade (a peça que não volta e R$ 0,49 por pedido), pelo mês da venda; canal sem medição aparece como “não medido”.</div>
       <div style="overflow-x:auto;"><table class="simple" id="tblCanais"></table></div>
       <div class="chart-box" style="height:260px; margin-top:16px;"><canvas id="chartCanais"></canvas></div>
     </div>
@@ -2490,6 +2538,7 @@ function renderKpis(el, rows) {
     // valores absolutos e a concentracao num canal so passa despercebida.
     let h = '<tr><th>Canal</th><th class="num">Pedidos</th><th class="num">Ticket</th>'
       + '<th class="num">Receita</th><th class="num">Part.</th><th class="num">Taxa do canal</th>'
+      + '<th class="num" title="Só o que se perde de verdade: o custo das peças que não voltaram + R$ 0,49 por pedido. A comissão e o imposto voltam na devolução.">Devolução</th>'
       + '<th class="num">Margem de contrib.</th><th class="num">%</th></tr>';
     const ordenados = canais.slice().sort((a, b) => b.receita - a.receita);
     ordenados.forEach(c => {
@@ -2512,18 +2561,24 @@ function renderKpis(el, rows) {
         + `<td class="num val-in">${fmtBRL(c.receita, 2)}</td>`
         + `<td class="num">${totalCanais ? fmtPctSimples_(c.receita / totalCanais) : '—'}</td>`
         + `<td class="num val-out">−${fmtBRL(c.taxa, 2)}<small>${detTaxa}</small></td>`
+        + (c.dev.estado === 'medido'
+          ? `<td class="num val-out">−${fmtBRL(c.devValor, 2)}<small>${c.dev.pedidos} pedido(s) · peça perdida${c.dev.medidoEm ? ' · medido ' + escapeHtml_(c.dev.medidoEm.split('-').reverse().join('/')) : ''}</small></td>`
+          : `<td class="num" style="color:var(--muted)">—<small>${c.dev.estado === 'mesIncompleto' ? 'medida por mês inteiro' : 'não medido'}</small></td>`)
         + `<td class="num val-in">${fmtBRL(c.mc, 2)}</td>`
         + `<td class="num">${fmtPctSimples_(c.mcPct)}</td></tr>`;
     });
     const totPedidos = ordenados.reduce((s, c) => s + c.pedidos, 0);
     const totTaxa = ordenados.reduce((s, c) => s + c.taxa, 0);
     const totMc = ordenados.reduce((s, c) => s + c.mc, 0);
+    const totDev = ordenados.reduce((s, c) => s + c.devValor, 0);
+    const devTodos = ordenados.every(c => c.dev.estado === 'medido'), devAlgum = ordenados.some(c => c.dev.estado === 'medido');
     h += `<tr class="linha-total"><th>Total</th>`
       + `<th class="num">${totPedidos}</th>`
       + `<th class="num">${totPedidos ? fmtBRL(totalCanais / totPedidos, 2) : '—'}</th>`
       + `<th class="num val-in">${fmtBRL(totalCanais, 2)}</th>`
       + `<th class="num">100%</th>`
       + `<th class="num val-out">−${fmtBRL(totTaxa, 2)}</th>`
+      + (devAlgum ? `<th class="num val-out">−${fmtBRL(totDev, 2)}${devTodos ? '' : '<small>só dos canais medidos</small>'}</th>` : '<th class="num" style="color:var(--muted)">—</th>')
       + `<th class="num val-in">${fmtBRL(totMc, 2)}</th>`
       + `<th class="num">${totalCanais ? fmtPctSimples_(totMc / totalCanais) : '—'}</th></tr>`;
     tblC.innerHTML = h;
@@ -4043,12 +4098,12 @@ async function linhaPrivateLabel_(tbl) {
     tr.innerHTML = '<td>Private label / serviços <small>sem nota, fora do total</small></td>'
       + '<td class="num">—</td><td class="num">—</td>'
       + '<td class="num val-in">' + fmtBRL(receita, 2) + '</td>'
-      + '<td class="num">fora</td><td class="num">—</td>'
+      + '<td class="num">fora</td><td class="num">—</td><td class="num">—</td>'
       + '<td class="num">—<small>custo ainda não separado do produto próprio</small></td><td class="num">—</td>';
     tbl.appendChild(tr);
     if (semMes) {
       const tn = document.createElement('tr');
-      tn.innerHTML = '<td colspan="8" class="sub">Mais ' + fmtBRL(semMes, 2)
+      tn.innerHTML = '<td colspan="9" class="sub">Mais ' + fmtBRL(semMes, 2)
         + ' de private label sem mês definido (lotes ainda não fatiados): não entram em período nenhum. Detalhe na gaveta Serviços, na aba DRE.</td>';
       tbl.appendChild(tn);
     }
