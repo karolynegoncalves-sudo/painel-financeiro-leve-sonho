@@ -1550,7 +1550,8 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
   /* - mes que o DRE marcou em dreFontes.cmvEmRevisao nunca vale;
      - regua do proprio numero (DRE 22/12): custo medio por peca do mes contra
        a mediana das ate 3 celulas validas anteriores do canal; desvio > 20%
-       derruba a celula sozinho. Teria pego o dez/26 da Shopee em 02/12 (-47%). */
+       derruba a celula sozinho. Limite 35% (com 20% a mudanca de mix
+     derrubava set da Shopee e ago/set/nov do ML, que o DRE mediu bons). Teria pego o dez/26 da Shopee em 02/12 (-47%). */
   const emRevisao = new Set((DRE_FONTES && DRE_FONTES.cmvEmRevisao) || []);
   const mediana = a => { const b = a.slice().sort((x, y) => x - y), h = b.length >> 1;
     return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; };
@@ -1564,7 +1565,7 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
     if (ant.length >= 2) desvio[m] = porPeca[m] / mediana(ant) - 1;
     if (m >= mesAberto || emRevisao.has(m)) return;
     if (soma(linhasCmv, m, 'alerta') / qtd > 0.10) return;
-    if (desvio[m] !== undefined && Math.abs(desvio[m]) > 0.20) return;
+    if (desvio[m] !== undefined && Math.abs(desvio[m]) > 0.35) return;
     okMes[m] = true;
   });
   const valida = m => okMes[m] === true;
@@ -1582,7 +1583,7 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
   });
   return { custo: custo, cobertura: total ? coberta / total : 0, semCusto: semCusto.sort(),
            estimados: estimados.sort(), base: [...base].sort(),
-           alarmes: Object.keys(desvio).filter(m => Math.abs(desvio[m]) > 0.20 && vendasPorMes[m] > 0)
+           alarmes: Object.keys(desvio).filter(m => Math.abs(desvio[m]) > 0.35 && vendasPorMes[m] > 0)
              .sort().map(m => ({ mes: m, desvio: desvio[m] })) };
 }
 
