@@ -1519,13 +1519,39 @@ function mesesDoFiltro_() {
     meses.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
   return { meses: meses, inteiro: inteiroIni && inteiroFim };
 }
+function canalChave_(x) {
+  const n = String(x || '').toLowerCase().replace(/[^a-z]/g, '').replace('nuvemshop', 'site');
+  return /^site/.test(n) ? 'site' : /^mercado/.test(n) ? 'mercadolivre' : /^tiktok/.test(n) ? 'tiktok' : n;
+}
+
+/* CUSTO DAS PECAS POR CANAL (pedido da Karol, 22/12/2026). Sem ele a coluna
+   "margem de contribuicao" era so venda menos taxa (63% a 85%) e nao batia
+   com a Ficha de Preco (~30%). O custo vem da MESMA base da aba DRE: a
+   _CMV_Consumo (DRE_FONTES.cmv, por mes e canal) dividida pela receita do
+   mesmo mes e canal (DRE_FONTES.receita) da o custo % daquele mes; ele se
+   aplica a venda do filtro naquele mes. Mes sem custo publicado (o corrente,
+   ate o DRE fechar) NAO ganha custo inventado: a venda dele fica "sem custo
+   apurado" e, se for mais de 5% da venda do canal, a margem nao e mostrada. */
+function custoPecasDoCanal_(canal, vendasPorMes) {
+  const k = canalChave_(canal);
+  const soma = (lista, m) => (lista || []).filter(r => r.mes === m && canalChave_(r.canal) === k)
+    .reduce((t, r) => t + (Number(r.valor) || 0), 0);
+  let custo = 0, coberta = 0, total = 0; const semCusto = [];
+  Object.keys(vendasPorMes).forEach(m => {
+    const v = vendasPorMes[m]; total += v;
+    const cmv = soma(DRE_FONTES && DRE_FONTES.cmv, m), rec = soma(DRE_FONTES && DRE_FONTES.receita, m);
+    if (cmv > 0 && rec > 0) { custo += v * cmv / rec; coberta += v; }
+    else if (v > 0) semCusto.push(m);
+  });
+  return { custo: custo, cobertura: total ? coberta / total : 0, semCusto: semCusto.sort() };
+}
+
 function devolucaoDoCanal_(canal) {
   if (!DEVOLUCOES || !DEVOLUCOES.length) return { estado: 'naoMedido' };
   const f = mesesDoFiltro_();
   if (!f.inteiro) return { estado: 'mesIncompleto' };
-  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
-  const alvo = norm(canal).replace('nuvemshop', 'site').replace(/^site.*/, 'site');
-  const casa = (c) => { const n = norm(c).replace('nuvemshop', 'site').replace(/^site.*/, 'site'); return n === alvo || n.indexOf(alvo) === 0 || alvo.indexOf(n) === 0; };
+  const alvo = canalChave_(canal);
+  const casa = (c) => canalChave_(c) === alvo;
   const doCanal = DEVOLUCOES.filter(d => casa(d.canal));
   const medidos = new Set(doCanal.map(d => String(d.mes).slice(0, 7)));
   if (!f.meses.every(m => medidos.has(m))) return { estado: 'naoMedido' };
@@ -1595,9 +1621,11 @@ function margemPorCanal_(rows) {
   const vendas = (VENDAS_ROWS || []).filter(v => v.date >= FILTER.start && v.date <= FILTER.end && v.contaReceita);
   const porCanal = {};
   vendas.forEach(v => {
-    if (!porCanal[v.canal]) porCanal[v.canal] = { receita: 0, pedidos: 0 };
+    if (!porCanal[v.canal]) porCanal[v.canal] = { receita: 0, pedidos: 0, porMes: {} };
     porCanal[v.canal].receita += v.total;
     porCanal[v.canal].pedidos++;
+    const m = v.date.getFullYear() + '-' + String(v.date.getMonth() + 1).padStart(2, '0');
+    porCanal[v.canal].porMes[m] = (porCanal[v.canal].porMes[m] || 0) + v.total;
   });
 
   const cfg = (precifConfig && precifConfig.canais) || {};
@@ -1631,9 +1659,11 @@ function margemPorCanal_(rows) {
 
     const dev = devolucaoDoCanal_(canal);
     const devValor = dev.estado === 'medido' ? dev.valor : 0;
-    const mc = receita - taxa - devValor;
+    const cp = custoPecasDoCanal_(canal, porCanal[canal].porMes);
+    const custoOk = cp.cobertura >= 0.95;
+    const mc = receita - taxa - cp.custo - devValor;
     return {
-      canal, receita, pedidos, taxa, pct, fixaUnit, medido, faixado, dev, devValor,
+      canal, receita, pedidos, taxa, pct, fixaUnit, medido, faixado, dev, devValor, cp, custoOk,
       semTaxa: !chaves.length,
       mc, mcPct: receita ? mc / receita : 0,
       ticket: pedidos ? receita / pedidos : 0
@@ -2494,7 +2524,7 @@ function renderKpis(el, rows) {
 
     <div class="panel">
       <h3>Vendas e margem por canal</h3>
-      <div class="sub">Receita pela data da venda, menos a taxa real de cada canal — imposto, comissão, antecipação e a cobrança fixa por pedido. <b>Ainda não desconta o custo do produto</b>: para o número final, veja o ponto de equilíbrio acima. Canal marcado com <span class="pill md">estimado</span> tem taxa não medida ainda. A coluna <b>Devolução</b> desconta só o que se perde de verdade (a peça que não volta e R$ 0,49 por pedido), pelo mês da venda; canal sem medição aparece como “não medido”.</div>
+      <div class="sub">Receita pela data da venda, menos a taxa real de cada canal — imposto, comissão, antecipação e a cobrança fixa por pedido. <b>Agora desconta o custo das peças</b> (mesma base da aba DRE), então a margem é comparável com a da Ficha de Preço. Mês cujo custo o DRE ainda não fechou fica sem custo e a margem não aparece: para ver o número final, filtre meses fechados. Canal marcado com <span class="pill md">estimado</span> tem taxa não medida ainda. A coluna <b>Devolução</b> desconta só o que se perde de verdade (a peça que não volta e R$ 0,49 por pedido), pelo mês da venda; canal sem medição aparece como “não medido”.</div>
       <div style="overflow-x:auto;"><table class="simple" id="tblCanais"></table></div>
       <div class="chart-box" style="height:260px; margin-top:16px;"><canvas id="chartCanais"></canvas></div>
     </div>
@@ -2538,6 +2568,7 @@ function renderKpis(el, rows) {
     // valores absolutos e a concentracao num canal so passa despercebida.
     let h = '<tr><th>Canal</th><th class="num">Pedidos</th><th class="num">Ticket</th>'
       + '<th class="num">Receita</th><th class="num">Part.</th><th class="num">Taxa do canal</th>'
+      + '<th class="num" title="Custo de tecido, aviamento e costura das peças vendidas, da mesma base da aba DRE.">Custo das peças</th>'
       + '<th class="num" title="Só o que se perde de verdade: o custo das peças que não voltaram + R$ 0,49 por pedido. A comissão e o imposto voltam na devolução.">Devolução</th>'
       + '<th class="num">Margem de contrib.</th><th class="num">%</th></tr>';
     const ordenados = canais.slice().sort((a, b) => b.receita - a.receita);
@@ -2561,16 +2592,22 @@ function renderKpis(el, rows) {
         + `<td class="num val-in">${fmtBRL(c.receita, 2)}</td>`
         + `<td class="num">${totalCanais ? fmtPctSimples_(c.receita / totalCanais) : '—'}</td>`
         + `<td class="num val-out">−${fmtBRL(c.taxa, 2)}<small>${detTaxa}</small></td>`
+        + (c.cp.custo > 0
+          ? `<td class="num val-out">−${fmtBRL(c.cp.custo, 2)}<small>${c.receita ? fmtPctSimples_(c.cp.custo / c.receita) : '—'} da venda${c.cp.cobertura < 0.999 ? ' · sem custo: ' + c.cp.semCusto.map(monthLabel).join(', ') : ''}</small></td>`
+          : `<td class="num" style="color:var(--muted)">—<small>custo ainda não apurado${c.cp.semCusto.length ? ' (' + c.cp.semCusto.map(monthLabel).join(', ') + ')' : ''}</small></td>`)
         + (c.dev.estado === 'medido'
           ? `<td class="num val-out">−${fmtBRL(c.devValor, 2)}<small>${c.dev.pedidos} pedido(s) · peça perdida${c.dev.medidoEm ? ' · medido ' + escapeHtml_(c.dev.medidoEm.split('-').reverse().join('/')) : ''}</small></td>`
           : `<td class="num" style="color:var(--muted)">—<small>${c.dev.estado === 'mesIncompleto' ? 'medida por mês inteiro' : 'não medido'}</small></td>`)
-        + `<td class="num val-in">${fmtBRL(c.mc, 2)}</td>`
-        + `<td class="num">${fmtPctSimples_(c.mcPct)}</td></tr>`;
+        + (c.custoOk
+          ? `<td class="num ${c.mc >= 0 ? 'val-in' : 'val-out'}">${fmtBRL(c.mc, 2)}</td><td class="num">${fmtPctSimples_(c.mcPct)}</td></tr>`
+          : `<td class="num" style="color:var(--muted)" colspan="2">—<small>falta o custo de parte das vendas</small></td></tr>`);
     });
     const totPedidos = ordenados.reduce((s, c) => s + c.pedidos, 0);
     const totTaxa = ordenados.reduce((s, c) => s + c.taxa, 0);
     const totMc = ordenados.reduce((s, c) => s + c.mc, 0);
     const totDev = ordenados.reduce((s, c) => s + c.devValor, 0);
+    const totCusto = ordenados.reduce((s, c) => s + c.cp.custo, 0);
+    const custoTodos = ordenados.every(c => c.custoOk || !c.receita);
     const devTodos = ordenados.every(c => c.dev.estado === 'medido'), devAlgum = ordenados.some(c => c.dev.estado === 'medido');
     h += `<tr class="linha-total"><th>Total</th>`
       + `<th class="num">${totPedidos}</th>`
@@ -2578,9 +2615,11 @@ function renderKpis(el, rows) {
       + `<th class="num val-in">${fmtBRL(totalCanais, 2)}</th>`
       + `<th class="num">100%</th>`
       + `<th class="num val-out">−${fmtBRL(totTaxa, 2)}</th>`
+      + `<th class="num val-out">−${fmtBRL(totCusto, 2)}</th>`
       + (devAlgum ? `<th class="num val-out">−${fmtBRL(totDev, 2)}${devTodos ? '' : '<small>só dos canais medidos</small>'}</th>` : '<th class="num" style="color:var(--muted)">—</th>')
-      + `<th class="num val-in">${fmtBRL(totMc, 2)}</th>`
-      + `<th class="num">${totalCanais ? fmtPctSimples_(totMc / totalCanais) : '—'}</th></tr>`;
+      + (custoTodos
+        ? `<th class="num val-in">${fmtBRL(totMc, 2)}</th><th class="num">${totalCanais ? fmtPctSimples_(totMc / totalCanais) : '—'}</th></tr>`
+        : `<th class="num" colspan="2" style="color:var(--muted)">—<small>filtre só meses fechados para ver o total</small></th></tr>`);
     tblC.innerHTML = h;
     linhaPrivateLabel_(tblC);   // 21/12: abaixo do total, fora da participacao (DRE 21/12)
     /* GAVETA DO CANAL (07/10/2026): a linha (ou a fatia do grafico) abre o
@@ -2838,8 +2877,8 @@ function abrirGavetaCanal_(canal) {
     + (vendas.length > 15 ? `<p class="gv-nota">Mostrando os 15 maiores de ${vendas.length}. A aba <b>Vendas</b> tem todos.</p>` : '')
     + `<p class="gv-nota">Taxa do canal: ${c.semTaxa ? '<b>sem taxa cadastrada</b> — a margem mostrada é a receita inteira'
         : fmtPctSimples_(c.pct) + (c.fixaUnit ? ' + ' + F(c.fixaUnit) + ' por pedido' : '')
-          + (c.medido ? '' : ' (<b>estimada</b>, ainda não medida)')}. Ainda <b>não desconta o custo do produto</b>.</p>`;
-  const nota = `${c.pedidos} pedido(s) · ticket ${F(c.ticket)} · margem de contrib. ${F(c.mc)} (${fmtPctSimples_(c.mcPct)})`;
+          + (c.medido ? '' : ' (<b>estimada</b>, ainda não medida)')}. Custo das peças: ${c.cp.custo > 0 ? F(c.cp.custo) + (c.cp.semCusto.length ? ' (sem custo apurado em ' + c.cp.semCusto.map(monthLabel).join(', ') + ')' : '') : 'ainda não apurado'}.</p>`;
+  const nota = `${c.pedidos} pedido(s) · ticket ${F(c.ticket)} · margem de contrib. ` + (c.custoOk ? `${F(c.mc)} (${fmtPctSimples_(c.mcPct)})` : '— (falta o custo de parte das vendas)');
   mostrarGaveta_(canal, 'data da venda', { corpo: corpo, total: c.receita }, null, function () { return nota; });
 }
 
@@ -4098,12 +4137,12 @@ async function linhaPrivateLabel_(tbl) {
     tr.innerHTML = '<td>Private label / serviços <small>sem nota, fora do total</small></td>'
       + '<td class="num">—</td><td class="num">—</td>'
       + '<td class="num val-in">' + fmtBRL(receita, 2) + '</td>'
-      + '<td class="num">fora</td><td class="num">—</td><td class="num">—</td>'
+      + '<td class="num">fora</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>'
       + '<td class="num">—<small>custo ainda não separado do produto próprio</small></td><td class="num">—</td>';
     tbl.appendChild(tr);
     if (semMes) {
       const tn = document.createElement('tr');
-      tn.innerHTML = '<td colspan="9" class="sub">Mais ' + fmtBRL(semMes, 2)
+      tn.innerHTML = '<td colspan="10" class="sub">Mais ' + fmtBRL(semMes, 2)
         + ' de private label sem mês definido (lotes ainda não fatiados): não entram em período nenhum. Detalhe na gaveta Serviços, na aba DRE.</td>';
       tbl.appendChild(tn);
     }
