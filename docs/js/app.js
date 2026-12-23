@@ -1560,6 +1560,7 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
     okMes[m] = false;
     const cmv = soma(linhasCmv, m), rec = recDo(m), qtd = soma(linhasCmv, m, 'qtd');
     if (!(cmv > 0 && rec > 0 && qtd > 0)) return;
+    if (qtd < 20) return;   // DRE 22/12: amostra pequena = nao medido, nunca "em revisao"
     porPeca[m] = cmv / qtd;
     const ant = Object.keys(okMes).filter(x => x < m && okMes[x]).sort().slice(-3).map(x => porPeca[x]);
     if (ant.length >= 2) desvio[m] = porPeca[m] / mediana(ant) - 1;
