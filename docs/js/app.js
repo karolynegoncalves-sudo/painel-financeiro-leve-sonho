@@ -1555,14 +1555,17 @@ function custoPecasDoCanal_(canal, vendasPorMes) {
   const emRevisao = new Set((DRE_FONTES && DRE_FONTES.cmvEmRevisao) || []);
   const mediana = a => { const b = a.slice().sort((x, y) => x - y), h = b.length >> 1;
     return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; };
-  const okMes = {}, porPeca = {}, desvio = {};
+  const okMes = {}, porPeca = {}, desvio = {}, qtdMes = {};
   [...new Set(linhasCmv.map(r => r.mes))].sort().forEach(m => {
     okMes[m] = false;
     const cmv = soma(linhasCmv, m), rec = recDo(m), qtd = soma(linhasCmv, m, 'qtd');
     if (!(cmv > 0 && rec > 0 && qtd > 0)) return;
-    if (qtd < 20) return;   // DRE 22/12: amostra pequena = nao medido, nunca "em revisao"
-    porPeca[m] = cmv / qtd;
-    const ant = Object.keys(okMes).filter(x => x < m && okMes[x]).sort().slice(-3).map(x => porPeca[x]);
+    porPeca[m] = cmv / qtd; qtdMes[m] = qtd;
+    /* Amostra < 20 pecas: a regua nao compara (2 robes no lugar de 2 pijamas ja
+       dao -60%), entao nunca vira "em revisao". O CMV% dela continua sendo o
+       custo exato daquelas pecas e vale se passar no sem-ficha (venda direta
+       set/26 = 10 fechos). */
+    const ant = qtd < 20 ? [] : Object.keys(okMes).filter(x => x < m && okMes[x] && qtdMes[x] >= 20).sort().slice(-3).map(x => porPeca[x]);
     if (ant.length >= 2) desvio[m] = porPeca[m] / mediana(ant) - 1;
     if (m >= mesAberto || emRevisao.has(m)) return;
     if (soma(linhasCmv, m, 'alerta') / qtd > 0.10) return;
